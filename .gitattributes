@@ -1,0 +1,3 @@
+# Preserve upstream license bytes, including original line endings/whitespace.
+preview/font-licenses/* -text whitespace=-trailing-space,-blank-at-eof
+extension/THIRD-PARTY-FONTS.md -text whitespace=-trailing-space,-blank-at-eof

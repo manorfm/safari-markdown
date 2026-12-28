@@ -1,0 +1,14 @@
+.worktrees/
+.DS_Store
+node_modules/
+dist/
+evidence/
+
+# gerados por scripts/build.mjs a partir de preview/ e design/
+extension/markdown.wasm
+extension/vendor/
+extension/fonts/
+extension/fonts.css
+extension/images/
+extension/leitor.css
+extension/THIRD-PARTY-JS.md

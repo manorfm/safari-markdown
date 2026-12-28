@@ -1,0 +1,78 @@
+/* Moldura do leitor dentro da aba (ShadowRoot). Vem depois de preview/estilos.css, a folha
+   aprovada da prévia (), e só ajusta o que muda quando o leitor cobre uma página real:
+   botão de voltar, ajustes sempre em painel, aviso de privacidade e a vista da fonte recebida.
+   O build junta as duas em extension/leitor.css. */
+
+:host { color-scheme: light dark; background: var(--sm-papel); color: var(--sm-tinta); }
+:host([data-tema="claro"]) { color-scheme: light; }
+:host([data-tema="escuro"]) { color-scheme: dark; }
+.sm-shell { min-height: 100%; font-family: var(--sm-fonte-ui); background: var(--sm-papel); color: var(--sm-tinta); }
+button { font: inherit; }
+
+/* ---- barra: voltar · documento · fonte · leitura ---- */
+.barra__linha { position: relative; gap: 0.75rem; }
+.barra__voltar { flex: none; }
+.barra__acoes { display: flex; align-items: center; gap: 0.5rem; flex: none; }
+.barra__acoes .botao { min-height: 2.25rem; }
+.barra__ajustes { display: inline-flex; min-height: 2.25rem; }
+
+/* Ajustes sempre em painel: a barra fica com o que se usa durante a leitura. */
+.ajustes {
+  display: none; position: absolute; top: calc(100% + 1px); right: max(1rem, env(safe-area-inset-right)); left: auto;
+  width: min(25rem, calc(100% - 2rem)); flex-direction: column; align-items: stretch; gap: 1rem;
+  padding: 1rem 1.25rem 1.25rem; background: var(--sm-papel);
+  border: 1px solid var(--sm-regra); border-top: 0; border-radius: 0 0 12px 12px; box-shadow: var(--sombra-dialogo);
+}
+.ajustes.aberto { display: flex; }
+.ajustes .seg { border: 0; background: none; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+.ajustes .seg legend {
+  position: static; grid-column: 1 / -1; width: auto; height: auto; overflow: visible; clip-path: none;
+  padding: 0 0 0.4rem; font-size: 0.75rem; font-weight: 600; color: var(--sm-tinta-2); letter-spacing: 0.02em;
+}
+.ajustes .seg label span {
+  justify-content: center; width: 100%; min-height: 2.5rem; border: 1px solid var(--sm-regra);
+  background: var(--sm-papel-2); text-align: center; white-space: normal; line-height: 1.2;
+}
+.ajustes .seg input:checked + span { background: var(--sm-papel); box-shadow: 0 0 0 1px var(--sm-tinta-2); color: var(--sm-tinta); }
+.ajustes .interruptor, .ajustes .externos { min-height: 2.5rem; }
+.ajustes .externos { justify-content: flex-start; }
+
+@media (max-width: 640px) {
+  .barra__marca, .barra__voltar .barra__rotulo { display: none; }
+  .barra__voltar { padding: 0; width: 2.75rem; }
+  .barra__voltar svg { width: 1.15rem; height: 1.15rem; }
+  .ajustes { left: 0; right: 0; width: auto; border-left: 0; border-right: 0; border-radius: 0; }
+}
+@media (pointer: coarse) {
+  .barra__acoes .botao, .barra__ajustes, .barra__voltar { min-height: 2.75rem; }
+  .ajustes .seg label span { min-height: 2.75rem; }
+}
+
+/* ---- aviso: o que aconteceu com o documento, sempre à vista e sem alarde ---- */
+.sm-aviso {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0;
+  padding: 0.6rem max(1rem, env(safe-area-inset-left));
+  font-size: 0.8125rem; line-height: 1.45; color: var(--sm-tinta-2); border-bottom: 1px solid var(--sm-regra);
+}
+.sm-aviso__texto { flex: 1 1 28rem; max-width: 90ch; }
+.sm-aviso__estado { color: var(--sm-tinta); font-weight: 500; }
+.sm-aviso__estado:empty { display: none; }
+.sm-aviso__acoes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+/* ---- fonte recebida (Ver fonte) ---- */
+/* hidden manda: a grade do estilo Documentação (:host([data-estilo]) .pagina) não pode reexibir a leitura. */
+:host .pagina[hidden], :host .sm-fonte[hidden] { display: none !important; }
+.sm-fonte--doc { box-sizing: border-box; width: min(90ch, calc(100% - 2.5rem)); margin: 2rem auto 6rem; }
+
+/* Livro: o recuo de parágrafo é da prosa corrida, não do texto dentro de alertas. */
+:host([data-estilo="livro"]) .sm-alerta p { text-indent: 0; }
+
+/* ---- recursos externos: o estado real (falhou, carregando), não só a permissão ---- */
+.sm-bloqueado--falha { border-color: var(--sm-erro); background: var(--sm-erro-fundo); }
+.sm-bloqueado--falha .sm-bloqueado__titulo { color: var(--sm-erro); }
+.sm-externo-aviso { margin-top: 0.6rem; }
+.externos[data-estado="falhou"] .externos__ponto { background: var(--sm-erro); border-color: var(--sm-erro); }
+.externos[data-estado="carregando"] .externos__ponto { border-style: dotted; }
+.lista-externos li[data-estado="falhou"] .lista-externos__desc { color: var(--sm-erro); }
+/* Indisponível sem sair da ordem de foco (aria-disabled): mesma aparência de .botao:disabled. */
+.lista-externos .botao[aria-disabled="true"], .lista-externos .botao[aria-disabled="true"]:hover { cursor: default; color: var(--sm-tinta-2); border-color: var(--sm-regra); background: transparent; }

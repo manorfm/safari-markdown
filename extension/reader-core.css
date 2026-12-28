@@ -1,0 +1,241 @@
+/*
+  safari-markdown — reader-core.css (proposta v0)
+  CSS mínimo e reutilizável da leitura: tokens, tema Sistema/Claro/Escuro,
+  texto corrido, bloco de código com cópia, tabela e foco.
+  Sem dependência de fonte externa: as famílias próprias são opcionais
+  (fonts.css) e cada pilha cai em fontes do sistema.
+
+  Contrato de DOM (o mesmo que a prévia usa):
+    <html data-tema="sistema|claro|escuro">          (ausente = sistema)
+    <article class="sm-doc"> h1–h4, p, ul, ol, blockquote, hr, a, code
+    <figure class="sm-codigo">
+      <figcaption class="sm-codigo__barra">
+        <span class="sm-codigo__titulo">chave.ts</span>
+        <button type="button" class="sm-copiar">Copiar</button>
+      </figcaption>
+      <pre tabindex="0"><code>…</code></pre>
+    </figure>
+    <div class="sm-tabela" role="region" aria-label="…" tabindex="0"><table>…</table></div>
+    Realce opcional: <span class="sm-tk" style="--c:#hex;--cd:#hex">
+*/
+
+/* ---------- Tokens: claro é a base; escuro por sistema ou por escolha ---------- */
+:root {
+  color-scheme: light dark;
+  --sm-papel: oklch(0.985 0.004 85);
+  --sm-papel-2: oklch(0.962 0.006 85);
+  --sm-tinta: oklch(0.25 0.012 70);
+  --sm-tinta-2: oklch(0.46 0.012 70);
+  --sm-regra: oklch(0.87 0.008 80);
+  --sm-regra-forte: oklch(0.62 0.01 75);
+  --sm-codigo-fundo: oklch(0.962 0.006 85);
+  --sm-codigo-barra: oklch(0.935 0.007 85);
+  --sm-acento: oklch(0.47 0.13 255);
+  --sm-acento-suave: oklch(0.47 0.13 255 / 0.12);
+  --sm-selecao: oklch(0.85 0.07 250 / 0.55);
+  --sm-alerta: oklch(0.5 0.11 230);
+  --sm-erro: oklch(0.5 0.17 30);
+  --sm-erro-fundo: oklch(0.96 0.025 30);
+
+  --sm-fonte-texto: "Source Serif 4", ui-serif, "New York", Georgia, serif;
+  --sm-fonte-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --sm-fonte-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --sm-corpo: 1.1875rem;          /* 19px */
+  --sm-entrelinha: 1.6;
+  --sm-medida: 66ch;
+  --sm-raio: 6px;
+}
+
+:root[data-tema="claro"] { color-scheme: light; }
+:root[data-tema="escuro"] { color-scheme: dark; }
+
+/* Escuro: mesmo bloco em dois seletores (sistema sem escolha; escolha explícita). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) {
+    --sm-papel: oklch(0.195 0.006 70);
+    --sm-papel-2: oklch(0.235 0.007 70);
+    --sm-tinta: oklch(0.9 0.01 85);
+    --sm-tinta-2: oklch(0.72 0.012 80);
+    --sm-regra: oklch(0.33 0.008 70);
+    --sm-regra-forte: oklch(0.55 0.01 75);
+    --sm-codigo-fundo: oklch(0.16 0.006 70);
+    --sm-codigo-barra: oklch(0.23 0.007 70);
+    --sm-acento: oklch(0.79 0.1 250);
+    --sm-acento-suave: oklch(0.79 0.1 250 / 0.16);
+    --sm-selecao: oklch(0.45 0.09 250 / 0.6);
+    --sm-alerta: oklch(0.78 0.09 225);
+    --sm-erro: oklch(0.78 0.12 35);
+    --sm-erro-fundo: oklch(0.25 0.04 30);
+  }
+}
+:root[data-tema="escuro"] {
+  --sm-papel: oklch(0.195 0.006 70);
+  --sm-papel-2: oklch(0.235 0.007 70);
+  --sm-tinta: oklch(0.9 0.01 85);
+  --sm-tinta-2: oklch(0.72 0.012 80);
+  --sm-regra: oklch(0.33 0.008 70);
+  --sm-regra-forte: oklch(0.55 0.01 75);
+  --sm-codigo-fundo: oklch(0.16 0.006 70);
+  --sm-codigo-barra: oklch(0.23 0.007 70);
+  --sm-acento: oklch(0.79 0.1 250);
+  --sm-acento-suave: oklch(0.79 0.1 250 / 0.16);
+  --sm-selecao: oklch(0.45 0.09 250 / 0.6);
+  --sm-alerta: oklch(0.78 0.09 225);
+  --sm-erro: oklch(0.78 0.12 35);
+  --sm-erro-fundo: oklch(0.25 0.04 30);
+}
+
+/* ---------- Base ---------- */
+html {
+  background: var(--sm-papel);
+  color: var(--sm-tinta);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body { margin: 0; }
+::selection { background: var(--sm-selecao); color: inherit; }
+:focus-visible { outline: 2px solid var(--sm-acento); outline-offset: 3px; border-radius: 2px; }
+
+.sm-doc {
+  font-family: var(--sm-fonte-texto);
+  font-size: var(--sm-corpo);
+  line-height: var(--sm-entrelinha);
+  font-optical-sizing: auto;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
+  hanging-punctuation: first;
+  overflow-wrap: break-word;
+  caret-color: var(--sm-acento);
+}
+.sm-doc > * { max-width: var(--sm-medida); }
+
+.sm-doc h1, .sm-doc h2, .sm-doc h3, .sm-doc h4 {
+  line-height: 1.2;
+  text-wrap: balance;
+  font-weight: 650;
+  scroll-margin-top: 5rem;
+}
+.sm-doc h1 { font-size: clamp(2rem, 1.4rem + 2.4vw, 2.75rem); letter-spacing: -0.015em; margin: 0 0 1.25rem; }
+.sm-doc h2 { font-size: 1.5rem; margin: 2.75em 0 0.6em; }
+.sm-doc h3 { font-size: 1.2rem; margin: 2em 0 0.5em; }
+.sm-doc p, .sm-doc ul, .sm-doc ol { margin: 0 0 1.05em; text-wrap: pretty; }
+.sm-doc li + li { margin-top: 0.35em; }
+.sm-doc ol, .sm-doc ul { padding-left: 1.4em; }
+.sm-doc li::marker { color: var(--sm-tinta-2); font-variant-numeric: tabular-nums; }
+
+.sm-doc a {
+  color: var(--sm-acento);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+.sm-doc a:hover { text-decoration-thickness: 2px; }
+
+.sm-doc blockquote {
+  margin: 1.6em 0;
+  padding: 0 0 0 1.25em;
+  color: var(--sm-tinta-2);
+  font-style: italic;
+  border-left: 1px solid var(--sm-regra-forte);
+}
+.sm-doc hr { border: 0; border-top: 1px solid var(--sm-regra); margin: 3em 0; }
+
+.sm-doc :not(pre) > code {
+  font-family: var(--sm-fonte-mono);
+  font-size: 0.84em;
+  padding: 0.08em 0.32em;
+  border-radius: 4px;
+  background: var(--sm-papel-2);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* ---------- Código: moldura, título e cópia fiel da fonte ---------- */
+.sm-codigo {
+  margin: 1.6em 0;
+  border: 1px solid var(--sm-regra);
+  border-radius: var(--sm-raio);
+  background: var(--sm-codigo-fundo);
+  overflow: hidden;
+  font-family: var(--sm-fonte-ui);
+}
+.sm-codigo__barra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.5rem;
+  padding: 0 0.375rem 0 0.875rem;
+  background: var(--sm-codigo-barra);
+  border-bottom: 1px solid var(--sm-regra);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+  color: var(--sm-tinta-2);
+}
+.sm-codigo__titulo { font-family: var(--sm-fonte-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-codigo pre {
+  margin: 0;
+  padding: 0.95rem 1rem 1.05rem;
+  overflow-x: auto;
+  font-family: var(--sm-fonte-mono);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  tab-size: 2;
+  font-variant-ligatures: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sm-regra-forte) transparent;
+}
+.sm-codigo code { font: inherit; white-space: pre; }
+.sm-tk { color: var(--c, inherit); }
+@media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) .sm-tk { color: var(--cd, inherit); } }
+:root[data-tema="escuro"] .sm-tk { color: var(--cd, inherit); }
+
+.sm-copiar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  min-width: 2rem;
+  padding: 0 0.625rem;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--sm-tinta-2);
+  font: 500 0.8125rem/1 var(--sm-fonte-ui);
+  cursor: pointer;
+}
+.sm-copiar:hover { color: var(--sm-tinta); border-color: var(--sm-regra); background: var(--sm-papel); }
+.sm-copiar[data-estado="copiado"] { color: var(--sm-acento); }
+.sm-copiar[data-estado="falhou"] { color: var(--sm-erro); }
+.sm-copiar svg { width: 1rem; height: 1rem; flex: none; }
+/* Alvo de toque ≥44px sem engordar a barra */
+@media (pointer: coarse) {
+  .sm-copiar { position: relative; }
+  .sm-copiar::after { content: ""; position: absolute; inset: -6px -4px; }
+}
+
+/* ---------- Tabela: continua tabela; rola dentro de si ---------- */
+.sm-tabela {
+  margin: 1.6em 0;
+  overflow-x: auto;
+  font-family: var(--sm-fonte-ui);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  scrollbar-width: thin;
+}
+.sm-tabela table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums lining-nums; }
+.sm-tabela th, .sm-tabela td { padding: 0.55rem 0.9rem 0.55rem 0; text-align: left; vertical-align: baseline; }
+.sm-tabela th:last-child, .sm-tabela td:last-child { padding-right: 0; }
+.sm-tabela thead th { font-weight: 600; border-bottom: 1px solid var(--sm-regra-forte); color: var(--sm-tinta); }
+.sm-tabela tbody td { border-bottom: 1px solid var(--sm-regra); }
+.sm-tabela [data-alinha="right"] { text-align: right; }
+.sm-tabela [data-alinha="center"] { text-align: center; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sm-copiar { transition: color 0.15s ease-out, background-color 0.15s ease-out, border-color 0.15s ease-out; }
+}
+@media print {
+  .sm-copiar { display: none; }
+  .sm-codigo pre { white-space: pre-wrap; }
+}

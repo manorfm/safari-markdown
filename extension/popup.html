@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Safari Markdown</title><link rel="stylesheet" href="app.css"></head>
+<body class="popup"><h1>Safari Markdown</h1><p>Ensaio privado · <span id="version"></span></p>
+<p>Leitura automática somente de Markdown bruto já carregado, quando o navegador autoriza. Acesso local no Safari ainda não homologado. Não buscamos nem reabrimos o arquivo.</p>
+<button id="page">Ler texto da página</button><button id="selection">Ler seleção</button><button id="reader">Escolher arquivo ou colar</button>
+<p>Importar é uma ação opcional separada; não é o fluxo de arquivos já abertos.</p><p id="status" role="status"></p>
+<h2>Ativação automática</h2><p>Consulta o script já presente, sem injetar o leitor e sem ler o documento.</p><button id="activation">Verificar ativação automática</button><p id="activation-status" role="status" aria-live="polite"></p>
+<h2>Diagnóstico local</h2><p>Consulta por clique; não ativa o leitor, não mostra texto nem caminho. Sem URL, a identidade documental não pode ser garantida.</p>
+<button id="diagnostic">Diagnosticar acesso local</button><p id="diagnostic-status" role="status" aria-live="polite"></p>
+<script type="module" src="popup-bootstrap.mjs"></script></body></html>
