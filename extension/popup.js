@@ -1,29 +1,87 @@
+import { t } from "./i18n.js";
+import { githubRepositoryPage } from "./github-bridge.js";
 const api = globalThis.browser || globalThis.chrome;
 const status = document.getElementById("status");
-async function openReader(fragment = "") {
+const exploreRemote = document.getElementById("explore-remote-vault");
+const topFrame = { frameId: 0 };
+
+function remoteIndexURL(value) {
+  if (typeof value !== "string") return null;
   try {
-    await api.tabs.create({
-      url: api.runtime.getURL("reader.html" + fragment),
-    });
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password ||
+        /[?#]/.test(url.href) || /%2f|%5c/i.test(url.pathname) ||
+        !/(?:\/|\/index\.html?|\.json)$/i.test(url.pathname)) return null;
+    return url.href;
   } catch {
-    status.textContent =
-      "Não foi possível abrir o leitor. Reabra a extensão e tente Escolher arquivo ou colar.";
+    return null;
   }
 }
+
+async function offerRemoteVault(tab) {
+  const github = githubRepositoryPage(tab.url);
+  if (github?.kind === "catalog" && exploreRemote) {
+    exploreRemote.hidden = false;
+    exploreRemote.onclick = () => openGithubVault(tab.id, github.href);
+    status.textContent = t("remoteDetected");
+    return true;
+  }
+  const url = remoteIndexURL(tab.url);
+  if (!url || !exploreRemote) return false;
+  let candidate;
+  try {
+    candidate = await api.tabs.sendMessage(tab.id, { type: "remote-vault-candidate" }, topFrame);
+  } catch {
+    return false;
+  }
+  // The response must describe the same tab location, which may have changed.
+  if (remoteIndexURL(candidate?.url) !== url) return false;
+  exploreRemote.hidden = false;
+  exploreRemote.onclick = async () => {
+    try {
+      const reader = api.runtime.getURL("reader.html");
+      await api.tabs.create({ url: reader + "#vault-remote=" + encodeURIComponent(url) });
+      window.close();
+    } catch {
+      status.textContent = t("remoteOpenFailed");
+    }
+  };
+  status.textContent = t("remoteDetected");
+  return true;
+}
+
+async function openGithubVault(tabId, url) {
+  try {
+    const source = githubRepositoryPage((await api.tabs.get(tabId)).url);
+    if (source?.href !== url) throw new Error();
+    const reader = api.runtime.getURL("reader.html");
+    await api.tabs.create({ url: reader + "#vault-remote=" + encodeURIComponent(url) + "&githubTab=" + tabId });
+    window.close();
+  } catch {
+    status.textContent = t("remoteOpenFailed");
+  }
+}
+
 async function command(type) {
+  status.textContent = t("checkingTab");
+  if (type === "read-markdown" && exploreRemote) {
+    exploreRemote.hidden = true;
+    exploreRemote.onclick = null;
+  }
   let tab;
   try {
     [tab] = await api.tabs.query({ active: true, currentWindow: true });
   } catch {
     status.textContent =
-      "Não foi possível identificar a página ativa. Use Escolher arquivo ou colar.";
+      t("noActiveTab");
     return;
   }
-  if (!tab?.url) {
+  if (!Number.isInteger(tab?.id) || tab.id < 0) {
     status.textContent =
-      "Não foi possível identificar a URL da página ativa. Nada foi aberto ou alterado; não é possível concluir se é arquivo local ou site bloqueado.";
+      t("noActivePage");
     return;
   }
+  if (type === "read-markdown" && await offerRemoteVault(tab)) return;
   // Um pacote para qualquer endereço (http, https, file, ftp…): não há filtro por esquema aqui.
   // Se o navegador recusar a página, a mensagem diz o que aconteceu com esta aba.
   let protocol;
@@ -39,12 +97,14 @@ async function command(type) {
     )
   ) {
     status.textContent =
-      "Esta página é do próprio navegador e não pode ser lida pela extensão. Use Escolher arquivo ou colar.";
+      t("skipBrowserPage");
     return;
   }
+  // executeScript checks current access even if an earlier content script is still present.
+  let frames;
   try {
-    await api.scripting.executeScript({
-      target: { tabId: tab.id },
+    frames = await api.scripting.executeScript({
+      target: { tabId: tab.id, frameIds: [0] },
       files: ["content.js"],
     });
   } catch (error) {
@@ -53,20 +113,35 @@ async function command(type) {
       /(?:missing host permission|permission denied|not (?:have|granted).*permission|access denied)/i.test(
         error?.message || "",
       );
-    status.textContent =
-      protocol === "file:"
-        ? "A execução do leitor nesta aba local foi recusada. Esta aba foi preservada. Use Diagnosticar acesso local para separar URL ausente, execução e acesso; a causa nativa não foi identificada."
+    status.textContent = !protocol
+      ? t("unknownTabAccess")
+      : protocol === "file:"
+        ? t("localTabAccess")
         : denied
-          ? "Acesso recusado nesta página. Confira a autorização deste site no Safari, ou use Escolher arquivo ou colar."
-          : "Não foi possível iniciar o leitor nesta página. Recarregue e tente novamente, ou use Escolher arquivo ou colar.";
+          ? t("siteAccess")
+          : t("readerStartFailed");
+    return;
+  }
+  if (
+    !Array.isArray(frames) ||
+    frames.length !== 1 ||
+    frames[0]?.frameId !== 0 ||
+    Object.hasOwn(frames[0], "error")
+  ) {
+    status.textContent =
+      t("primaryFrame");
     return;
   }
   let response;
   try {
-    response = await api.tabs.sendMessage(tab.id, { type });
+    response = await api.tabs.sendMessage(tab.id, { type }, topFrame);
   } catch {
     status.textContent =
-      "Falha de comunicação com o leitor. Recarregue a página e tente novamente, ou use Escolher arquivo ou colar.";
+      t("readerCommunication");
+    return;
+  }
+  if (response?.code === "NOT_MARKDOWN") {
+    status.textContent = t("noMarkdown");
     return;
   }
   if (response?.error) {
@@ -75,14 +150,16 @@ async function command(type) {
   }
   if (response?.ok !== true) {
     status.textContent =
-      "Falha de comunicação: o leitor não confirmou a leitura. Use Escolher arquivo ou colar.";
+      t("readingUnconfirmed");
     return;
   }
-  window.close();
+  // A verificação automática pode terminar enquanto o seletor de pastas está aberto.
+  if (document.getElementById("popup-folder")?.dataset?.picking !== "true") window.close();
 }
 document.getElementById("page").onclick = () => command("read-page");
 document.getElementById("selection").onclick = () => command("read-selection");
-document.getElementById("reader").onclick = () => openReader();
+const tryMarkdown = document.getElementById("try-markdown");
+if (tryMarkdown) tryMarkdown.onclick = () => command("read-markdown");
 
 const activation = document.getElementById("activation");
 if (activation)
@@ -90,22 +167,22 @@ if (activation)
     const output = document.getElementById("activation-status");
     const messages = {
       failed:
-        "AUTO_FAILED: o script executou, mas o leitor automático falhou. O DOM original foi preservado; tente o comando manual.",
+        t("autoFailed"),
       rendered:
-        "AUTO_RENDERED: o script executou e apresentou a leitura automática.",
+        t("autoRendered"),
       ineligible:
-        "AUTO_INELIGIBLE: o script executou; a estrutura não foi reconhecida como Markdown bruto inequívoco. A página ficou intacta.",
+        t("autoIneligible"),
       pending:
-        "AUTO_PENDING: o script executou e a leitura ainda está em andamento.",
+        t("autoPending"),
     };
     let state;
     try {
       const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-      if (Number.isInteger(tab?.id))
-        state = await api.tabs.sendMessage(tab.id, { type: "reader-state" });
+      if (Number.isInteger(tab?.id) && tab.id >= 0)
+        state = await api.tabs.sendMessage(tab.id, { type: "reader-state" }, topFrame);
     } catch {} // No native error, content or path belongs in this diagnostic.
     output.textContent =
       state?.executed === true && Object.hasOwn(messages, state.automatic)
         ? messages[state.automatic]
-        : "SCRIPT_UNCONFIRMED: sem resposta do script nesta aba. Não há confirmação de execução; isso não é uma falha de renderização comprovada nem identifica a causa nativa. Esta consulta não injeta código nem lê o texto.";
+        : t("autoUnconfirmed");
   };

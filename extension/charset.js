@@ -1,4 +1,5 @@
 const legacy = new TextDecoder("windows-1252");
+const utf8 = new TextDecoder("utf-8", { fatal: true });
 const reverseLegacy = new Map(
   Array.from({ length: 256 }, (_, byte) => [
     legacy.decode(Uint8Array.of(byte)),
@@ -7,7 +8,7 @@ const reverseLegacy = new Map(
 );
 export function decodeBytes(bytes, declared = "") {
   try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const text = utf8.decode(bytes);
     return {
       text,
       encoding: "UTF-8",

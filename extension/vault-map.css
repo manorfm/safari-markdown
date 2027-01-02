@@ -1,0 +1,155 @@
+.vault-map {
+  --map-edge: light-dark(#697c87, #8296a3);
+  --map-surface: light-dark(#f3f6f6, #171e24);
+  --map-grid: light-dark(#c7d1d2, #3a4750);
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 17rem;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid var(--sm-regra);
+  border-radius: 1.25rem;
+  background: var(--map-surface);
+  color: var(--map-edge);
+}
+
+.vault-map__viewport {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  background-image:
+    radial-gradient(circle, var(--map-grid) 0.7px, transparent 1px),
+    radial-gradient(ellipse at 42% 36%, light-dark(#fff9, #20303899), transparent 70%);
+  background-size: 24px 24px, 100% 100%;
+}
+
+.vault-map[data-dense-orbit] .vault-map__viewport--over-note { cursor: pointer; }
+.vault-map .vault-map__viewport--dragging { cursor: grabbing; }
+.vault-map__viewport canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.vault-map__camera { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; }
+.vault-map button.vault-map__node {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  max-width: none;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--sm-tinta);
+  transform: translate(-50%, -50%) scale(var(--map-inverse-zoom, 1));
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vault-map button.vault-map__node[hidden] { display: none; }
+.vault-map[data-dense-orbit] button.vault-map__node { pointer-events: none; }
+.vault-map[data-dense-orbit] button.vault-map__node:not(.vault-map__node--anchored) {
+  inset: 0 auto auto 0 !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  transform: none;
+}
+.vault-map__node { --map-node: light-dark(#326582, #89b7d6); }
+.vault-map__node[data-tone="1"] { --map-node: light-dark(#267265, #70bdab); }
+.vault-map__node[data-tone="2"] { --map-node: light-dark(#795687, #c3a0d4); }
+.vault-map__node[data-tone="3"] { --map-node: light-dark(#8d601e, #d9b574); }
+.vault-map__node[data-tone="isolated"] { --map-node: light-dark(#6f808a, #93a3ad); }
+
+.vault-map__dot {
+  width: calc(var(--node-size) * var(--map-marker-scale, 1));
+  aspect-ratio: 1;
+  border: 1.5px solid var(--map-node);
+  border-radius: 50%;
+  background: var(--map-node);
+  box-shadow: 0 0 0 2px var(--map-surface);
+}
+.vault-map[data-astra="true"] .vault-map__dot { visibility: hidden; }
+.vault-map__node[data-tone="isolated"]:not([aria-pressed="true"]) .vault-map__dot {
+  background: var(--map-surface);
+}
+.vault-map__node--related,
+.vault-map__node--highlighted,
+.vault-map__node:focus-visible { z-index: 1; }
+.vault-map__node--highlighted { z-index: 2; }
+.vault-map__node--related .vault-map__dot,
+.vault-map__node[aria-pressed="true"] .vault-map__dot {
+  background: var(--sm-acento);
+  border-color: var(--sm-acento);
+}
+
+.vault-map__node[aria-pressed="true"] .vault-map__dot {
+  box-shadow: 0 0 0 3px var(--map-surface), 0 0 0 6px var(--sm-acento-suave);
+}
+
+.vault-map__label {
+  position: absolute;
+  top: calc(50% + var(--map-label-offset, var(--node-size) * 0.73 + 0.2rem));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(11rem, 36vw);
+  overflow: hidden;
+  padding: 0.17rem 0.38rem;
+  border-radius: 0.4rem;
+  background: var(--map-surface);
+  color: var(--sm-tinta);
+  font: 600 0.72rem/1.25 var(--sm-fonte-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.vault-map__node--related .vault-map__label,
+.vault-map__node--highlighted .vault-map__label { opacity: 1; }
+.vault-map__node--related .vault-map__label,
+.vault-map__node--highlighted .vault-map__label { background: var(--sm-papel); }
+
+.vault-map__controls {
+  position: absolute;
+  inset: auto 0.75rem 0.75rem auto;
+  display: inline-flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--sm-regra);
+  border-radius: 0.8rem;
+  background: var(--sm-papel);
+  box-shadow: 0 3px 12px light-dark(#20303c15, #0004);
+}
+.vault-map .vault-map__controls button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sm-tinta);
+  font: 500 1.2rem/1 var(--sm-fonte-ui);
+  cursor: pointer;
+}
+.vault-map .vault-map__controls button + button { border-inline-start: 1px solid var(--sm-regra); }
+.vault-map .vault-map__controls button:hover { background: var(--sm-papel-2); }
+.vault-map .vault-map__controls button:focus-visible,
+.vault-map .vault-map__viewport:focus-visible {
+  outline: 2px solid var(--sm-acento);
+  outline-offset: -3px;
+}
+.vault-map .vault-map__node:focus-visible {
+  outline: 2px solid var(--sm-acento);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-movimento="reduzido"]) .vault-map__node,
+  :root:not([data-movimento="reduzido"]) .vault-map__dot,
+  :root:not([data-movimento="reduzido"]) .vault-map__label {
+    transition: opacity 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+  }
+}

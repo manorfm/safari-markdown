@@ -40,6 +40,7 @@ async function abrir(md, { falhar = [], segurar = [] } = {}) {
   const perfil = await mkdtemp(join(process.env.TMPDIR || tmpdir(), "externos-estados-"));
   perfis.push(perfil);
   context = await chromium.launchPersistentContext(perfil, {
+    locale: "pt-BR",
     headless: true, channel: "chromium",
     ...(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {}),
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],

@@ -16,7 +16,7 @@
       <pre tabindex="0"><code>…</code></pre>
     </figure>
     <div class="sm-tabela" role="region" aria-label="…" tabindex="0"><table>…</table></div>
-    Realce opcional: <span class="sm-tk" style="--c:#hex;--cd:#hex">
+    Realce opcional: <span class="sm-tk sm-tk--keyword">
 */
 
 /* ---------- Tokens: claro é a base; escuro por sistema ou por escolha ---------- */
@@ -124,6 +124,34 @@ body { margin: 0; }
 .sm-doc ol, .sm-doc ul { padding-left: 1.4em; }
 .sm-doc li::marker { color: var(--sm-tinta-2); font-variant-numeric: tabular-nums; }
 
+.sm-doc .sm-metadados {
+  margin: 0 0 1.35rem;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--sm-regra);
+  border-radius: var(--sm-raio);
+  background: var(--sm-papel-2);
+  color: var(--sm-tinta);
+  font: 0.875rem/1.5 var(--sm-fonte-ui);
+}
+.sm-metadados[open] { padding-bottom: 0.85rem; }
+.sm-metadados > summary { cursor: pointer; font-weight: 650; overflow-wrap: anywhere; }
+.sm-metadados[open] > summary { margin-bottom: 0.55rem; }
+.sm-metadados dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  gap: 0.25rem 0.9rem;
+  margin: 0;
+}
+.sm-metadados dt { color: var(--sm-tinta-2); font-weight: 600; }
+.sm-metadados dd { margin: 0; white-space: pre-wrap; }
+.sm-metadados dd dl, .sm-metadados dd ul { margin: 0; }
+.sm-metadados .sm-metadados__fonte { margin: 0; white-space: pre-wrap; }
+.sm-metadados :is(dt, dd, li) { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .sm-metadados dl { grid-template-columns: minmax(0, 1fr); }
+  .sm-metadados dd:not(:last-child) { margin-bottom: 0.4rem; }
+}
+
 .sm-doc a {
   color: var(--sm-acento);
   text-decoration-line: underline;
@@ -187,9 +215,19 @@ body { margin: 0; }
   scrollbar-color: var(--sm-regra-forte) transparent;
 }
 .sm-codigo code { font: inherit; white-space: pre; }
-.sm-tk { color: var(--c, inherit); }
-@media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) .sm-tk { color: var(--cd, inherit); } }
-:root[data-tema="escuro"] .sm-tk { color: var(--cd, inherit); }
+.sm-tk--comment { --sm-token-claro: #5f616b; --sm-token-escuro: #a8a8b6; }
+.sm-tk--keyword { --sm-token-claro: #293e98; --sm-token-escuro: #b4bffe; font-weight: 500; }
+.sm-tk--string { --sm-token-claro: #476442; --sm-token-escuro: #a8c69c; }
+.sm-tk--constant { --sm-token-claro: #87552e; --sm-token-escuro: #d4ac84; }
+.sm-tk--json-key { --sm-token-claro: #254676; --sm-token-escuro: #a9ceff; font-weight: 500; }
+.sm-tk--json-literal { --sm-token-claro: #72326b; --sm-token-escuro: #dfa9db; }
+.sm-tk--symbol { --sm-token-claro: #69417e; --sm-token-escuro: #d7a9e4; }
+.sm-tk--deleted { --sm-token-claro: #934d47; --sm-token-escuro: #e1a09a; }
+.language-diff .sm-tk--keyword,
+.language-patch .sm-tk--keyword { --sm-token-claro: #315a82; --sm-token-escuro: #93b6db; font-weight: inherit; }
+.sm-tk { color: var(--sm-token-claro, inherit); }
+@media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) .sm-tk { color: var(--sm-token-escuro, inherit); } }
+:root[data-tema="escuro"] .sm-tk { color: var(--sm-token-escuro, inherit); }
 
 .sm-copiar {
   display: inline-flex;

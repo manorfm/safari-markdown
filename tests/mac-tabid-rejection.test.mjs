@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { uiMessages } from '../extension/locale-ui.js';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -17,7 +18,7 @@ for (const [message, category] of [
   ['tab not found', 'TAB_UNAVAILABLE_MENTIONED'],
   ['could not execute script on this tab', 'OTHER'],
 ]) {
-  test(`hidden URL: command stops locally, diagnostic attempts and rejects (${message})`, async () => {
+  test(`hidden URL: manual execution and diagnostic both reject (${message})`, async () => {
     const elements = Object.fromEntries(
       ['page', 'selection', 'reader', 'status'].map(id => [id, { textContent: '' }]),
     );
@@ -32,7 +33,7 @@ for (const [message, category] of [
         create: forbidden('create'),
         update: forbidden('update'),
         reload: forbidden('reload'),
-        sendMessage: forbidden('sendMessage'),
+        sendMessage: forbidden('sendMessage-after-rejection'),
       },
       scripting: { executeScript: async options => {
         targets.push(options);
@@ -40,7 +41,8 @@ for (const [message, category] of [
       } },
       runtime: { getURL: forbidden('getURL') },
     };
-    vm.runInNewContext(popup, {
+    vm.runInNewContext(popup.replace(/^import[^\n]+\n/gm, ''), {
+      t: (key) => uiMessages.pt[key],
       browser: api, URL,
       document: { getElementById: id => elements[id] },
       window: { close: () => effects.push('close') },
@@ -48,8 +50,13 @@ for (const [message, category] of [
     });
     await elements.page.onclick();
     assert.equal(queries, 1);
-    assert.equal(targets.length, 0);
-    assert.match(elements.status.textContent, /identificar a URL/);
+    assert.equal(targets.length, 1);
+    assert.equal(targets[0].target.tabId, 7);
+    assert.deepEqual([...targets[0].target.frameIds], [0]);
+    assert.deepEqual([...targets[0].files], ['content.js']);
+    assert.match(elements.status.textContent, /recusou a execução/i);
+    assert.match(elements.status.textContent, /não disponibilizou a URL/);
+    assert.ok(!elements.status.textContent.includes(message));
 
     let click;
     const button = { disabled: false, addEventListener: (_, handler) => { click = handler; } };
@@ -57,11 +64,11 @@ for (const [message, category] of [
     assert.equal(queries, 1, 'binding does not attempt diagnosis automatically');
     await click();
     assert.equal(queries, 2);
-    assert.equal(targets.length, 1);
-    assert.deepEqual(targets[0].target, { tabId: 7, frameIds: [0] });
-    assert.deepEqual(targets[0].args, [null]);
-    assert.equal(typeof targets[0].func, 'function');
-    assert.equal(targets[0].files, undefined);
+    assert.equal(targets.length, 2);
+    assert.deepEqual(targets[1].target, { tabId: 7, frameIds: [0] });
+    assert.deepEqual(targets[1].args, [null]);
+    assert.equal(typeof targets[1].func, 'function');
+    assert.equal(targets[1].files, undefined);
     assert.match(elements.status.textContent, /^REJECTED:/);
     assert.match(elements.status.textContent, /INJECTION_REJECTED/);
     assert.match(elements.status.textContent, /URL_UNAVAILABLE/);

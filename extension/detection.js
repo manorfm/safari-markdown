@@ -1,5 +1,15 @@
-export function isMarkdown(source) {
+export function isMarkdown(source, contentType) {
   if (typeof source !== "string" || !source.trim()) return false;
+  let hasMetadata = false;
+  const opening = /^\ufeff?---[ \t]*\r?\n/.exec(source);
+  if (opening) {
+    const afterOpening = source.slice(opening[0].length);
+    const closing = /^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m.exec(afterOpening);
+    if (closing && /^[\p{L}_][\p{L}\p{N}_-]*[ \t]*:(?:[ \t]|\r?$)/mu.test(afterOpening.slice(0, closing.index))) {
+      source = afterOpening.slice(closing.index + closing[0].length);
+      hasMetadata = true;
+    }
+  }
   const prose = [];
   let fence = null,
     closedFence = false;
@@ -15,8 +25,11 @@ export function isMarkdown(source) {
         fence = null;
         closedFence = true;
       }
-    } else if (marker) fence = marker[1];
-    else prose.push(line);
+    } else if (marker) {
+      fence = marker[1];
+      // Keep a line break between the prose blocks on either side of a fence.
+      prose.push("");
+    } else prose.push(line);
   }
   const text = prose.join("\n");
   const table = prose.some((line, index) => {
@@ -27,19 +40,31 @@ export function isMarkdown(source) {
       cells.every((cell) => /^:?-{3,}:?$/.test(cell.trim()))
     );
   });
+  const heading =
+    /^ {0,3}#{1,6}[\t ]+\S/m.test(text) ||
+    /^ {0,3}[\p{L}\p{N}][^\r\n]*\r?\n {0,3}(?:=+|-+)[\t ]*\r?$/mu.test(text);
+  const inlineFormatting =
+    /(?:^|[^\\`])`[^`\r\n]+`(?!`)/.test(text) ||
+    /(?:^|[^\\*])\*\*[^*\s](?:[^*\r\n]*[^*\s])?\*\*(?!\*)/.test(text);
   const signs = [
-    /^ {0,3}#{1,6}[\t ]+\S/m.test(text),
+    heading,
     (text.match(/^ {0,3}(?:[-+*]|\d+[.)])[\t ]+\S/gm) || []).length >= 2,
     /\[[^\[\]\n]+\]\([^\s)]+\)/.test(text),
     (text.match(/^ {0,3}>[\t ]?\S/gm) || []).length >= 2,
+    inlineFormatting,
   ];
-  // A lone heading/list/link can be ordinary text. Prefer a false negative to taking over a page.
-  return closedFence || table || signs.filter(Boolean).length >= 2;
+  const mime = contentType?.split(";", 1)[0].trim().toLowerCase();
+  const explicitlyMarkdown = mime === "text/markdown" || mime === "text/x-markdown";
+  // A heading alone needs corroboration from metadata or the browser's media type.
+  return (
+    closedFence || table ||
+    (heading && (hasMetadata || explicitlyMarkdown)) ||
+    signs.filter(Boolean).length >= 2
+  );
 }
 
 export function rawMarkdown(owner) {
-  // MIME and address may be missing or generic. Only a whole raw-text tree
-  // qualifies; authored page furniture makes a lone example ambiguous.
+  // Only a whole raw-text tree qualifies, even with a Markdown media type.
   if (
     !owner.body ||
     owner.head?.querySelector("title,script,style,link,base") ||
@@ -59,5 +84,5 @@ export function rawMarkdown(owner) {
   else if (nodes.every((node) => node.nodeType === 3))
     source = owner.body.textContent;
   else return null;
-  return isMarkdown(source) ? source : null;
+  return isMarkdown(source, owner.contentType) ? source : null;
 }

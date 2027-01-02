@@ -11,6 +11,8 @@ await mkdir(out, { recursive: true });
 const code = await readFile(join(extension, "content.js"), "utf8");
 const source =
   "# Guia de campo\n\n- Preparar roteiro\n- Conferir referências\n\n[Continuar](guia)\n\n![externa](https://example.invalid/image.png)\n";
+const paritySource = source + "\n```mermaid\nflowchart LR\n  A[Origem] --> B[Destino]\n```\n";
+const metadataSource = "---\ntitle: Guia de campo\ntags: [roteiro, referências]\n---\n\n" + source;
 const escape = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
 const cases = {
   "/opaque": ["text/html", source],
@@ -31,8 +33,30 @@ const cases = {
       "</pre></body>",
   ],
   "/plain.md": ["text/plain", "Lembrar de conferir as referências amanhã."],
+  "/metadata.md": ["text/plain", metadataSource],
   "/ambiguous.md": ["text/plain", "# Rascunho"],
+  "/parity.md": ["text/plain", paritySource],
 };
+async function readerGeometry(host) {
+  return host.evaluate(({ shadowRoot }) => {
+    const box = (selector) => shadowRoot.querySelector(selector).getBoundingClientRect();
+    const bar = box(".barra__linha");
+    const back = box(".barra__voltar");
+    const source = box(".barra__acoes .botao");
+    const trigger = box(".barra__ajustes");
+    const panel = box(".ajustes");
+    return {
+      backOffset: back.left - bar.left,
+      sourceOffset: bar.right - source.right,
+      triggerOffset: bar.right - trigger.right,
+      panelOffset: bar.right - panel.right,
+      panelBelowBar: panel.top - bar.bottom,
+      panelBelowTrigger: panel.top - trigger.bottom,
+      panelWidth: panel.width,
+      panelAlignment: panel.right - trigger.right,
+    };
+  });
+}
 const hits = {},
   errors = [],
   results = [];
@@ -58,6 +82,7 @@ const options = {
 try {
   if (!process.env.FAULT_ONLY) {
     context = await chromium.launchPersistentContext(profile, {
+      locale: "pt-BR",
       ...options,
       colorScheme: "dark",
       args: [
@@ -81,6 +106,7 @@ try {
     const count = (await tabs()).length;
     let tabId;
     for (const [route, [, body]] of Object.entries(cases)) {
+      if (route === "/parity.md") continue;
       await page.goto(base + route);
       const tab = (await tabs()).find((t) => t.url === base + route);
       tabId ??= tab.id;
@@ -91,7 +117,7 @@ try {
           (id) => chrome.tabs.sendMessage(id, { type: "reader-state" }),
           tab.id,
         );
-      if (["/opaque", "/raw", "/wrapped"].includes(route)) {
+      if (["/opaque", "/raw", "/wrapped", "/metadata.md"].includes(route)) {
         await expect(page.locator("safari-markdown-reader h1")).toHaveText(
           "Guia de campo",
         );
@@ -100,6 +126,19 @@ try {
           automatic: "rendered",
         });
         await expect(page.locator("safari-markdown-reader img")).toHaveCount(0);
+        if (route === "/metadata.md") {
+          const metadata = page.locator("details.sm-metadados");
+          const summary = metadata.locator("summary");
+          await expect(summary).toHaveText("Guia de campo");
+          await expect(metadata).toHaveJSProperty("open", false);
+          await expect(metadata.locator("dl")).toBeHidden();
+          await summary.click();
+          await expect(metadata.locator("dl")).toBeVisible();
+          await expect(metadata.locator("dt")).toHaveText(["title", "tags"]);
+          await expect(metadata.locator("li")).toHaveText(["roteiro", "referências"]);
+          await summary.click();
+          await expect(metadata.locator("dl")).toBeHidden();
+        }
         const initialHost = await page
           .locator("safari-markdown-reader")
           .elementHandle();
@@ -121,12 +160,12 @@ try {
           .click();
         assert.equal(
           await page.locator("safari-markdown-reader pre").last().textContent(),
-          source,
+          route === "/metadata.md" ? metadataSource : source,
         );
         if (route === "/opaque")
           await page.screenshot({ path: join(out, "content-only.png") });
         await page.getByRole("button", { name: "Voltar à página" }).click();
-        assert.equal(await page.locator("body").textContent(), source);
+        assert.equal(await page.locator("body").textContent(), route === "/metadata.md" ? metadataSource : source);
       } else {
         assert.deepEqual(await state(), {
           executed: true,
@@ -167,6 +206,8 @@ try {
       },
       { id: tabId },
     );
+    await popup.getByText("Mais opções", { exact: true }).click();
+    await popup.locator("details details > summary").click();
     await popup
       .getByRole("button", { name: "Verificar ativação automática" })
       .click();
@@ -190,6 +231,66 @@ try {
       case: "packaged popup activation, absent URL, real messaging, no injection; tab-selection seam only",
       status: "PASS",
     });
+    const imported = context.waitForEvent("page");
+    await popup.locator("#popup-file").setInputFiles({
+      name: "nota.md", mimeType: "text/markdown", buffer: Buffer.from(paritySource),
+    });
+    const reader = await imported;
+    const localHost = reader.locator("safari-markdown-reader");
+    const web = await context.newPage();
+    await web.goto(base + "/parity.md");
+    const webHost = web.locator("safari-markdown-reader");
+    await expect(localHost.locator(".sm-doc h1")).toHaveText("Guia de campo");
+    await expect(webHost.locator(".sm-doc h1")).toHaveText("Guia de campo");
+    await expect(reader.locator("#entry")).toBeHidden();
+    for (const width of [1280, 390]) {
+      const viewport = { width, height: 900 };
+      await reader.setViewportSize(viewport);
+      await web.setViewportSize(viewport);
+      const localTrigger = localHost.getByRole("button", { name: "Leitura", exact: true });
+      const webTrigger = webHost.getByRole("button", { name: "Leitura", exact: true });
+      await localTrigger.click();
+      await webTrigger.click();
+      await expect(localHost.locator(".ajustes")).toBeVisible();
+      await expect(webHost.locator(".ajustes")).toBeVisible();
+      await expect.poll(async () => {
+        const local = await readerGeometry(localHost);
+        const remote = await readerGeometry(webHost);
+        return Math.max(...Object.keys(local).map((key) => Math.abs(local[key] - remote[key])));
+      }).toBeLessThanOrEqual(2);
+      const localGeometry = await readerGeometry(localHost);
+      assert.ok(Math.abs(localGeometry.panelAlignment) <= 20, "Leitura opens below its own trigger");
+      assert.ok(localGeometry.panelBelowTrigger >= 0 && localGeometry.panelBelowTrigger <= 16,
+        "Leitura panel opens directly below its trigger");
+      await localTrigger.click();
+      await webTrigger.click();
+    }
+    for (const host of [localHost, webHost]) {
+      await expect(host.locator(".sm-diagrama__arte svg")).toBeVisible();
+      await host.getByRole("button", { name: "Ver código", exact: true }).click();
+      await expect(host.locator(".sm-diagrama pre")).toContainText("A[Origem] --> B[Destino]");
+      await host.getByRole("button", { name: "Ver diagrama", exact: true }).click();
+      await expect(host.locator(".sm-diagrama__arte svg")).toBeVisible();
+    }
+    await localHost.getByRole("button", { name: "Leitura", exact: true }).click();
+    await expect(localHost.getByRole("link", { name: "Baixar bytes originais" })).toBeVisible();
+    await reader.getByRole("radio", { name: "Livro" }).check();
+    await reader.getByRole("radio", { name: "Escuro" }).check();
+    await reader.getByRole("switch", { name: "Reduzir movimento" }).check();
+    await expect(localHost).toHaveAttribute("data-estilo", "livro");
+    await expect(localHost).toHaveAttribute("data-tema", "escuro");
+    await expect(localHost).toHaveCSS("color-scheme", "dark");
+    await expect(localHost).toHaveAttribute("data-movimento", "reduzido");
+    await localHost.getByRole("button", { name: "Leitura", exact: true }).click();
+    await reader.getByRole("button", { name: "Ver fonte", exact: true }).click();
+    assert.equal(await localHost.locator(".sm-fonte--doc").textContent(), paritySource);
+    await reader.getByRole("button", { name: "Ver leitura", exact: true }).click();
+    await expect(localHost.locator(".sm-doc h1")).toBeVisible();
+    await localHost.getByRole("button", { name: "Voltar à página" }).click();
+    await expect(reader.locator("#entry")).toBeVisible();
+    await expect(localHost).toBeHidden();
+    assert.equal(page.url(), base + "/ambiguous.md");
+    results.push({ case: "arquivo selecionado e HTTP compartilham layout, menu, fonte e diagramas", status: "PASS" });
     await context.close();
     context = null;
     for (const route of Object.keys(cases))
@@ -208,6 +309,145 @@ try {
     });
   }
   browser = await chromium.launch(options);
+  const sharedContext = await browser.newContext();
+  try {
+    const page = await sharedContext.newPage();
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/*", (route) =>
+      route.fulfill({ contentType: "text/plain; charset=utf-8", body: source }),
+    );
+    await page.goto("https://synthetic.invalid/toolbar");
+    await page.evaluate(() => {
+      const previous = document.createElement("safari-markdown-reader");
+      const shadow = previous.attachShadow({ mode: "open" });
+      const shell = document.createElement("section");
+      shell.className = "sm-shell";
+      shell.textContent = "Convertido nesta aba pelo núcleo local";
+      shadow.append(shell);
+      document.documentElement.append(previous);
+    });
+    const session = await sharedContext.newCDPSession(page);
+    const { frameTree } = await session.send("Page.getFrameTree");
+    const worlds = await Promise.all(["declarative", "manual"].map((worldName) =>
+      session.send("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName }),
+    ));
+    for (const { executionContextId } of worlds) {
+      const result = await session.send("Runtime.evaluate", {
+        contextId: executionContextId,
+        expression: `
+          globalThis.chrome = { runtime: {
+            id: "fixture", getURL: (file) => file,
+            onMessage: { addListener: () => {} },
+            sendMessage: async (message) => {
+              if (message.type === "render") {
+                await new Promise((resolve) => setTimeout(resolve, 60));
+                return { html: "<h1>Guia de campo</h1>", css: "[hidden]{display:none}" };
+              }
+              return message.type === "fontes" ? { faces: [] } : { valor: null };
+            },
+          } };
+          ${code}
+        `,
+      });
+      assert.equal(result.exceptionDetails, undefined);
+    }
+    const overlay = page.locator("safari-markdown-reader");
+    await expect(overlay.getByRole("heading", { name: "Guia de campo" })).toBeVisible();
+    await expect(overlay.getByText("Convertido nesta aba pelo núcleo local")).toHaveCount(0);
+    await expect(overlay).toHaveCount(1);
+    await overlay.getByRole("button", { name: "Ver fonte", exact: true }).click();
+    await expect(overlay.locator(".sm-fonte--doc")).toBeVisible();
+    await expect(overlay.locator(".sm-fonte--doc")).toHaveText(source);
+    await overlay.getByRole("button", { name: "Ver leitura", exact: true }).click();
+    await expect(overlay.getByRole("heading", { name: "Guia de campo" })).toBeVisible();
+    await overlay.getByRole("button", { name: "Leitura", exact: true }).click();
+    await expect(overlay.getByRole("button", { name: "Leitura", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await overlay.getByRole("button", { name: "Voltar à página" }).click();
+    await expect(overlay).toHaveCount(0);
+    assert.equal(await page.locator("body > pre").textContent(), source);
+    results.push({ case: "dois contextos isolados mantêm uma barra ativa e fechar restaura o DOM", status: "PASS" });
+  } finally {
+    await sharedContext.close();
+  }
+  const blockedContext = await browser.newContext();
+  try {
+    const page = await blockedContext.newPage();
+    page.on("pageerror", (error) => errors.push(error.message));
+    const imageURL = "https://example.invalid/image.png";
+    const requests = [];
+    await page.route("**/*", async (route) => {
+      if (route.request().url() === imageURL) {
+        const headers = await route.request().allHeaders();
+        requests.push({ navigation: route.request().isNavigationRequest(), referrer: headers.referer });
+        await route.fulfill({ body: "Imagem de teste" });
+      } else {
+        await route.fulfill({ contentType: "text/plain; charset=utf-8", body: metadataSource });
+      }
+    });
+    await page.goto("https://synthetic.invalid/blocked-controls");
+    const sandboxCSS = await readFile(new URL("../extension/moldura.css", import.meta.url), "utf8");
+    await page.evaluate(({ sandboxCSS, imageURL }) => {
+      // Some browser extension worlds run callbacks even with CSP sandbox. Suppress
+      // click/change callbacks here to exercise the Safari fallback independently.
+      const add = EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener = function (type, ...rest) {
+        if (!(this instanceof Element) || !["click", "change"].includes(type)) {
+          add.call(this, type, ...rest);
+        }
+      };
+      globalThis.chrome = { runtime: {
+        id: "fixture", getURL: (file) => file,
+        onMessage: { addListener: (listener) => { globalThis.readerCommand = listener; } },
+        sendMessage: async (message) => message.type === "render"
+          ? { html: `<details class="sm-metadados" open><summary>Guia de campo</summary><dl><dt>name</dt><dd>Guia de campo</dd></dl></details><h1>Guia de campo</h1><p>[imagem bloqueada: ${imageURL} | Figura de teste]</p><p>[imagem bloqueada: javascript:alert(1) | Inválida]</p>`, css: sandboxCSS }
+          : message.type === "fontes" ? { faces: [] } : { valor: null },
+      } };
+    }, { sandboxCSS, imageURL });
+    await page.evaluate(code);
+    const overlay = page.locator("safari-markdown-reader");
+    const shell = overlay.locator(".sm-shell");
+    const fonte = overlay.getByRole("checkbox", { name: "Ver fonte" });
+    await expect(overlay).toHaveAttribute("data-sm-native", "");
+    const metadata = overlay.locator(".sm-metadados");
+    await expect(metadata).toHaveJSProperty("open", false);
+    await metadata.locator("summary").click();
+    await expect(metadata.locator("dl")).toBeVisible();
+    await metadata.locator("summary").click();
+    await expect(metadata.locator("dl")).toBeHidden();
+    await fonte.check();
+    await expect(overlay.locator(".sm-fonte--doc")).toBeVisible();
+    await expect(overlay.locator(".sm-fonte--doc")).toContainText("title: Guia de campo");
+    await fonte.uncheck();
+    await expect(overlay.locator(".pagina")).toBeVisible();
+    const settings = overlay.locator(".sm-native-settings");
+    await settings.locator("summary").click();
+    await expect(settings).toHaveAttribute("open", "");
+    await overlay.locator('label').filter({ hasText: "Livro" }).click();
+    await expect(overlay.locator(".sm-doc")).toHaveCSS("--sm-medida", "42em");
+    await overlay.getByRole("checkbox", { name: "Voltar à página" }).check();
+    await expect(shell).toBeHidden();
+    await expect(overlay).toHaveCSS("pointer-events", "none");
+    assert.equal(await page.locator("body > pre").textContent(), metadataSource);
+    await page.evaluate(() => new Promise((resolve) =>
+      globalThis.readerCommand({ type: "read-markdown" }, { id: "fixture" }, resolve),
+    ));
+    await expect(shell).toBeVisible();
+    await expect(overlay).toHaveCount(1);
+    results.push({ case: "controles nativos sem callbacks reabrem a fonte, ajustes e página original", status: "PASS" });
+    const imageLink = overlay.getByRole("link", { name: "Abrir imagem de example.invalid" });
+    await expect(imageLink).toHaveAttribute("href", imageURL);
+    await expect(imageLink).toHaveAttribute("target", "_self");
+    await expect(overlay.locator(".sm-figura").filter({ hasText: "Inválida" }).locator("a")).toHaveCount(0);
+    await expect(overlay.locator(".sm-figura button, img")).toHaveCount(0);
+    assert.deepEqual(requests, []);
+    await imageLink.click();
+    await expect(page).toHaveURL(imageURL);
+    assert.deepEqual(requests, [{ navigation: true, referrer: undefined }]);
+    assert.equal(blockedContext.pages().length, 1);
+    results.push({ case: "imagem em modo nativo só abre após clique, na mesma aba e sem referência", status: "PASS" });
+  } finally {
+    await blockedContext.close();
+  }
   for (const mode of ["error", "reject", "css", "mount"]) {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();

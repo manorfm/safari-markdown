@@ -1,8 +1,36 @@
-# Safari Markdown 0.2.4
+# Safari Markdown 0.3.12
 
 Fontes experimentais para investigar a leitura Markdown no Safari. **Não homologado no Safari.** Núcleo Rust/WebAssembly, leitor e diagnóstico em uma extensão. Repositório público de fontes, sem release, instalador ou deploy.
 
 A ativação automática examina a estrutura do documento bruto que o navegador já disponibilizou ao script autorizado. Mantém a mesma aba e endereço, sem reler o documento por rede ou disco. HTML formatado, texto comum e casos ambíguos ficam intactos. Recursos externos dependem de consentimento.
+
+Um link HTTP(S) aberto no Safari inicia a leitura na própria aba quando o site já está autorizado e o documento bruto é reconhecido. Um título isolado basta quando o navegador identifica o tipo do documento como `text/markdown` ou `text/x-markdown`. Se a resposta iniciar um download, não há documento na aba para renderizar.
+
+Abas web e arquivos escolhidos usam o mesmo leitor, com menu **Leitura**, fonte, estilos, tema, sumário, diagramas e gráficos. O menu abre junto ao botão. Ao voltar de um arquivo escolhido, é possível continuar a leitura ou selecionar outro arquivo. O seletor concede acesso apenas ao arquivo escolhido, portanto imagens e arquivos vizinhos referenciados por caminhos relativos não estão disponíveis nessa leitura.
+
+**Carregar vault** abre o seletor direto no popup. Assim que a pasta é escolhida, a extensão cria a aba do vault e apresenta o progresso da importação e da indexação. A pasta concedida pelo seletor fica disponível até sair ou recarregar a aba. A interface segue o idioma do navegador e usa inglês como padrão. A lista mostra as primeiras 80 notas por vez. A busca percorre o vault inteiro, e **Mostrar mais notas** carrega o próximo bloco. As conexões do vault local são calculadas quando você abre o mapa.
+
+O mapa usa o renderizador do Astra Graph. Cada pasta abre com projeção **2D**. A cor do ponto passa da cor do grupo pelo laranja até o vermelho-escuro conforme a quantidade de notas distintas ligadas a ele. A escala é calculada para a pasta e mantém as notas isoladas com círculos vazados. Passe o mouse sobre um ponto para ver o nome da nota e das notas ligadas. O primeiro clique fixa a seleção e exibe as conexões no painel. Clique de novo no ponto ou use **Abrir nota** para ler. Use a roda, a pinça ou os botões para aproximar. Em **3D**, as notas mais conectadas ficam perto do núcleo do globo e as isoladas ficam na superfície. Arraste para girar o globo. Em vaults com muitas notas, o globo mantém interativos todos os pontos e prioriza os rótulos em foco. O painel mantém a lista completa de conexões. Clique ou toque no fundo, ou pressione Escape no mapa, para limpar a seleção. Voltar da leitura recupera a projeção, a seleção e a posição da câmera.
+
+**Carregar vault remoto** aceita uma listagem pública em HTTPS ou o endereço de um índice JSON. Se a aba atual já apresenta uma listagem reconhecível, **Carregar este vault** oferece seu endereço. A **Lista** carrega apenas o índice. Cada nota é buscada ao abrir. O **Mapa** usa os vínculos publicados no índice ou pede confirmação antes de ler os arquivos necessários. Listagens HTML só incluem os arquivos Markdown que elas exibem. Um índice JSON pode incluir notas em subpastas.
+
+**GitHub.** Abra o repositório ou uma pasta dele no Safari, com o Safari Markdown autorizado para `github.com`. Use **Carregar este vault** no popup ou informe a mesma URL em **Carregar vault remoto**. Mantenha a aba do GitHub aberta durante a leitura. A extensão usa o acesso que essa aba já tem à conta e busca as notas sob demanda.
+
+Exemplo de índice JSON. Publique `indice.json` na raiz da pasta de notas. `path` é relativo a essa raiz, `links` é opcional e pode conter destinos Markdown ou objetos com `target` e `wiki: true`. Uma lista `links: []` indica que a nota não aponta para outra.
+
+```json
+{
+  "version": 1,
+  "title": "Notas do projeto",
+  "notes": [
+    {"path": "README.md", "links": ["guias/instalacao.md"]},
+    {"path": "guias/instalacao.md", "links": ["../README.md"]},
+    {"path": "anotacao.md", "links": []}
+  ]
+}
+```
+
+Para listagens HTTPS e índices JSON genéricos, a leitura fica restrita ao endereço e ao caminho escolhidos. As consultas são anônimas e rejeitam redirecionamentos. O índice aceita até 500 notas e cada resposta, até 1 MiB. No GitHub, a extensão consulta o mesmo repositório a partir da aba autorizada e usa a sessão dessa aba.
 
 ## Build e testes (Mac ou Linux)
 
@@ -21,7 +49,7 @@ npm test
 node core/tests/abi.mjs
 ```
 
-O build gera `extension/` e `dist/safari-markdown-0.2.4.zip` com manifesto na raiz. Bibliotecas JS, fontes e ícones são copiados de dependências fixadas nos lockfiles. Não é necessário npm global nem wasm-pack. Não execute `npm audit fix` para reproduzir esta candidata.
+O build gera `extension/` e `dist/safari-markdown-0.3.12.zip` com manifesto na raiz. Bibliotecas JS, fontes e ícones são copiados de dependências fixadas nos lockfiles. Não é necessário npm global nem wasm-pack. Não execute `npm audit fix` para reproduzir esta candidata.
 
 Teste automatizado opcional em Chromium (não comprova Safari):
 
@@ -39,13 +67,17 @@ Esses testes geram logs/capturas locais em `evidence/`, ignorados pelo Git. Nunc
 
 Veja [instruções de build nativo e investigação](extension/LEIA-ME-MAC.md). O ZIP é uma WebExtension de teste, não um app Safari assinado. A compilação nativa e a execução real no Safari ainda precisam ser verificadas no Mac.
 
-## Sintomas conhecidos, causa em aberto
+## Arquivos locais no Safari
 
-- `SCRIPT_UNCONFIRMED`: a consulta não recebeu resposta do script; não comprova que houve recusa nativa nem erro do leitor.
-- `URL_UNAVAILABLE` / URL ausente no popup: sintoma da informação retornada pela API. Não determina sozinho o acesso ao DOM nem o estado automático.
-- `REJECTED` / `INJECTION_REJECTED`: a tentativa diagnóstica de injeção não concluiu; não é prova de que o script automático nunca executou. O comando manual conserva uma limitação quando a URL não é disponibilizada.
+A [Apple documenta](https://developer.apple.com/documentation/safariservices/assessing-your-safari-web-extension-s-browser-compatibility) que o Safari ignora permissões `file:` no manifesto. O Safari pode abrir um `.md` como texto e manter o documento inacessível à extensão. Nessa configuração a leitura automática fica indisponível.
 
-Não contornar acesso, não reler o documento e não trocar a aba por um leitor/importador para esconder esses sintomas. A causa no Safari permanece em investigação.
+No Mac, **⌥M** e o botão da extensão iniciam a verificação da aba atual. Se o Safari autorizar o acesso e o leitor reconhecer Markdown bruto, a leitura abre na mesma aba. O popup oferece **Escolher arquivo Markdown** para arquivos locais sem acesso pela aba. No seletor do Mac, **⌘⇧G** permite colar o caminho. A nova aba abre depois da seleção do arquivo.
+
+O diagnóstico distingue três observações:
+
+- `SCRIPT_UNCONFIRMED`: a consulta de ativação ficou sem resposta do script.
+- `URL_UNAVAILABLE`: o navegador retornou a aba sem URL.
+- `INJECTION_REJECTED`: o navegador recusou a tentativa de execução por gesto.
 
 ## Conteúdo e direitos
 

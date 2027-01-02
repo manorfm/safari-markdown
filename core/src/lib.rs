@@ -1,5 +1,7 @@
 use pulldown_cmark::{html, Event, Options, Parser, Tag, TagEnd};
 
+mod metadata;
+
 pub const MAX_INPUT_BYTES: usize = 1_048_576;
 
 pub fn render_json(input: &[u8]) -> String {
@@ -11,6 +13,7 @@ pub fn render_json(input: &[u8]) -> String {
         Err(_) => return error_json("input is not valid UTF-8"),
     };
     let mut output = String::new();
+    let source = metadata::render_front_matter(source, &mut output);
     let mut links = Vec::new();
     let mut image_depth = 0;
     let events = Parser::new_ext(source, Options::ENABLE_TABLES).filter_map(|event| match event {
@@ -130,6 +133,85 @@ mod tests {
             serde_json::from_str(&render_json(input.as_bytes())).unwrap();
         assert_eq!(value["version"], 1);
         value["html"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn renders_yaml_front_matter_separately_from_markdown() {
+        let output = html(concat!(
+            "\u{feff}---\r\n",
+            "name: Nome alternativo\r\n",
+            "title: 'Uma ação: documentação'\r\n",
+            "tags: [safari, markdown]\r\n",
+            "author:\r\n  name: Autor\r\n",
+            "description: |\r\n  Linha um.\r\n  Linha dois.\r\n",
+            "html: '<script>teste</script>'\r\n",
+            "...\r\n# Documento\r\n\r\n[Guia](guia.md)\r\n",
+        ));
+        assert!(
+            output.contains(
+                "<details class=\"sm-metadados\">\n<summary>Uma ação: documentação</summary>\n<dl>"
+            ),
+            "{output}"
+        );
+        assert!(
+            output.contains("<dt>title</dt><dd>Uma ação: documentação</dd>"),
+            "{output}"
+        );
+        assert!(
+            output.contains("<dt>tags</dt><dd><ul><li>safari</li><li>markdown</li></ul></dd>"),
+            "{output}"
+        );
+        assert!(
+            output.contains("<dt>author</dt><dd><dl><dt>name</dt><dd>Autor</dd></dl></dd>"),
+            "{output}"
+        );
+        assert!(
+            output.contains("<dt>description</dt><dd>Linha um.\nLinha dois.\n</dd>"),
+            "{output}"
+        );
+        assert!(
+            output.contains("&lt;script&gt;teste&lt;/script&gt;"),
+            "{output}"
+        );
+        assert!(!output.contains("<script>"), "{output}");
+        assert!(
+            output.contains("</details>\n<h1>Documento</h1>"),
+            "{output}"
+        );
+        assert!(output.contains("href=\"guia.md\""), "{output}");
+    }
+
+    #[test]
+    fn uses_top_level_name_when_metadata_has_no_readable_title() {
+        for title in ["", "title: ''\n", "title: null\n", "title: [um, dois]\n"] {
+            let output = html(&format!(
+                "---\n{title}autor:\n  name: Autor\nname: 'Projeto <A> & B'\n---\n# Documento"
+            ));
+            assert!(
+                output.contains("<summary>Projeto &lt;A&gt; &amp; B</summary>"),
+                "{output}"
+            );
+        }
+        let output = html("---\nautor:\n  name: Autor\n---\n# Documento");
+        assert!(output.contains("<summary>Metadados</summary>"), "{output}");
+    }
+
+    #[test]
+    fn preserves_delimiters_and_metadata_that_cannot_be_structured() {
+        for source in [
+            "---\ntexto simples\n---\n# Documento",
+            "Texto\n\n---\ntitle: Documento\n---",
+            "---\ntitle: Sem delimitador de fechamento\n# Documento",
+        ] {
+            assert!(!html(source).contains("sm-metadados"), "{source}");
+        }
+        let output = html("---\na: &first conteúdo\nb: *first\n---\n# Documento");
+        assert!(
+            output
+                .contains("<p class=\"sm-metadados__fonte\">a: &amp;first conteúdo\nb: *first</p>"),
+            "{output}"
+        );
+        assert!(output.contains("<h1>Documento</h1>"), "{output}");
     }
 
     #[test]

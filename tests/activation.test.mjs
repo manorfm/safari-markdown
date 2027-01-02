@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import { uiMessages } from "../extension/locale-ui.js";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 const root = resolve(process.env.EXT_DIR || "extension");
@@ -31,7 +32,8 @@ for (const [state, expected] of [
       const forbidden = () => {
         throw new Error("forbidden side effect");
       };
-      vm.runInNewContext(code, {
+      vm.runInNewContext(code.replace(/^import[^\n]+\n/gm, ""), {
+        t: (key) => uiMessages.pt[key],
         URL,
         window: { close: forbidden },
         document: { getElementById: (id) => elements[id] },

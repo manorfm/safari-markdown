@@ -15,13 +15,31 @@ button { font: inherit; }
 .barra__acoes { display: flex; align-items: center; gap: 0.5rem; flex: none; }
 .barra__acoes .botao { min-height: 2.25rem; }
 .barra__ajustes { display: inline-flex; min-height: 2.25rem; }
+.barra__menu { position: relative; }
+
+/* GitHub Raw permite a ação nativa dos controles mesmo quando bloqueia callbacks. */
+:host([data-sm-native]) { background: transparent; pointer-events: none; }
+:host([data-sm-native]) .sm-shell { pointer-events: auto; }
+.sm-shell:has(.sm-native-close:checked),
+.sm-shell:has(.sm-native-source:checked) .pagina,
+.sm-shell:has(.sm-native-source:not(:checked)) .sm-fonte--doc,
+.sm-shell:has(.sm-native-source:not(:checked)) .sm-native-reading-label,
+.sm-shell:has(.sm-native-source:checked) .sm-native-source-label { display: none !important; }
+.sm-native-toggle { position: relative; box-sizing: border-box; }
+.sm-native-input {
+  position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+}
+.sm-native-toggle:has(.sm-native-input:focus-visible) { outline: 2px solid var(--sm-acento); outline-offset: 3px; }
+.sm-native-settings summary { list-style: none; }
+.sm-native-settings summary::-webkit-details-marker { display: none; }
+.sm-native-settings[open] .ajustes { display: flex; }
 
 /* Ajustes sempre em painel: a barra fica com o que se usa durante a leitura. */
 .ajustes {
-  display: none; position: absolute; top: calc(100% + 1px); right: max(1rem, env(safe-area-inset-right)); left: auto;
-  width: min(25rem, calc(100% - 2rem)); flex-direction: column; align-items: stretch; gap: 1rem;
+  display: none; position: absolute; top: calc(100% + 0.5rem); inset-inline-end: 0; inset-inline-start: auto;
+  width: min(25rem, calc(100vw - 2rem)); box-sizing: border-box; flex-direction: column; align-items: stretch; gap: 1rem;
   padding: 1rem 1.25rem 1.25rem; background: var(--sm-papel);
-  border: 1px solid var(--sm-regra); border-top: 0; border-radius: 0 0 12px 12px; box-shadow: var(--sombra-dialogo);
+  border: 1px solid var(--sm-regra); border-radius: 12px; box-shadow: var(--sombra-dialogo);
 }
 .ajustes.aberto { display: flex; }
 .ajustes .seg { border: 0; background: none; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
@@ -36,12 +54,14 @@ button { font: inherit; }
 .ajustes .seg input:checked + span { background: var(--sm-papel); box-shadow: 0 0 0 1px var(--sm-tinta-2); color: var(--sm-tinta); }
 .ajustes .interruptor, .ajustes .externos { min-height: 2.5rem; }
 .ajustes .externos { justify-content: flex-start; }
+.ajustes .externos[hidden] { display: none; }
 
 @media (max-width: 640px) {
   .barra__marca, .barra__voltar .barra__rotulo { display: none; }
   .barra__voltar { padding: 0; width: 2.75rem; }
   .barra__voltar svg { width: 1.15rem; height: 1.15rem; }
-  .ajustes { left: 0; right: 0; width: auto; border-left: 0; border-right: 0; border-radius: 0; }
+  .barra__menu { position: static; }
+  .ajustes { inset-inline: 0; top: 100%; width: auto; border-left: 0; border-right: 0; border-radius: 0 0 12px 12px; }
 }
 @media (pointer: coarse) {
   .barra__acoes .botao, .barra__ajustes, .barra__voltar { min-height: 2.75rem; }
@@ -54,15 +74,39 @@ button { font: inherit; }
   padding: 0.6rem max(1rem, env(safe-area-inset-left));
   font-size: 0.8125rem; line-height: 1.45; color: var(--sm-tinta-2); border-bottom: 1px solid var(--sm-regra);
 }
-.sm-aviso__texto { flex: 1 1 28rem; max-width: 90ch; }
 .sm-aviso__estado { color: var(--sm-tinta); font-weight: 500; }
-.sm-aviso__estado:empty { display: none; }
+.sm-aviso:has(.sm-aviso__estado:empty) { display: none; }
 .sm-aviso__acoes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.sm-aviso__acoes a { text-decoration: none; }
+
+.pagina { padding: clamp(1.25rem, 2.6vw, 2.75rem) 0 clamp(2.25rem, 5vw, 4rem); }
+.sm-doc {
+  --doc-gutter: clamp(1rem, 3vw, 3rem);
+  --col-texto: min(var(--sm-medida), calc(100% - var(--doc-gutter) - var(--doc-gutter) - var(--extra, 0rem)));
+  grid-template-columns: [inteira-start] minmax(var(--doc-gutter), 1fr) [texto-start] var(--col-texto) [texto-end] minmax(0, var(--extra, 0rem)) [larga-end] minmax(var(--doc-gutter), 1fr) [inteira-end];
+}
+:host([data-estilo="editorial"]) .sm-doc {
+  --sm-medida: min(94ch, 68rem);
+  --extra: clamp(0rem, 100vw - 72rem, 9rem);
+  line-height: 1.58;
+}
+:host([data-estilo="editorial"]) .sm-doc h1 { max-width: 34ch; }
+:host([data-estilo="documentacao"]) .sm-doc { --sm-medida: min(100ch, 70rem); line-height: 1.55; }
+:host([data-estilo="editorial"]) .sm-doc h2,
+:host([data-estilo="documentacao"]) .sm-doc h2 { margin-top: 1.65em; }
+:host([data-estilo="documentacao"]) .sm-doc h2 { padding-top: 0.75em; }
+:host([data-estilo="livro"]) .sm-doc { --sm-medida: 42em; }
+.sm-doc > :is(.sm-codigo, .sm-diagrama, .sm-grafico, .sm-figura, .sm-tabela-bloco) { margin-block: 1.125rem; }
+.sm-bloqueado--imagem { min-height: 9rem; }
+.sm-bloqueado a.botao { text-decoration: none; }
+@media (min-width: 1100px) {
+  :host([data-estilo="documentacao"]) .pagina { max-width: 94rem; }
+}
 
 /* ---- fonte recebida (Ver fonte) ---- */
 /* hidden manda: a grade do estilo Documentação (:host([data-estilo]) .pagina) não pode reexibir a leitura. */
 :host .pagina[hidden], :host .sm-fonte[hidden] { display: none !important; }
-.sm-fonte--doc { box-sizing: border-box; width: min(90ch, calc(100% - 2.5rem)); margin: 2rem auto 6rem; }
+.sm-fonte--doc { box-sizing: border-box; width: min(120ch, calc(100% - 2.5rem)); margin: 1.25rem auto 3rem; }
 
 /* Livro: o recuo de parágrafo é da prosa corrida, não do texto dentro de alertas. */
 :host([data-estilo="livro"]) .sm-alerta p { text-indent: 0; }

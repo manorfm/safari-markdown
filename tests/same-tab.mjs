@@ -48,6 +48,7 @@ try {
   server = fixture.server;
   base = fixture.base;
   context = await chromium.launchPersistentContext(join(scratch, "profile"), {
+    locale: "pt-BR",
     headless: true,
     channel: "chromium",
     ignoreHTTPSErrors: true,

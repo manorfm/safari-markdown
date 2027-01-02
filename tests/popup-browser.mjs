@@ -13,9 +13,10 @@ let context;
 const results=[], errors=[];
 try {
   context = await chromium.launchPersistentContext(profile, {
+    locale: "pt-BR",
     headless:true, channel:'chromium', executablePath:process.env.CHROMIUM_EXECUTABLE,
     args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`],
-    viewport:{width:332,height:900}, colorScheme:'dark',
+    viewport:{width:400,height:900}, colorScheme:'dark',
   });
   const worker=context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const id=new URL(worker.url()).host;
@@ -38,10 +39,20 @@ try {
     }}};
   });
   await page.goto(`chrome-extension://${id}/popup.html`);
-  await expect(page.locator('#version')).toHaveText('0.2.3');
-  assert.deepEqual(await page.evaluate(()=>testCalls),{query:0,execute:0,get:0,opened:0});
-  assert.equal(await page.locator('button').count(),4);
+  await expect(page.locator('#version')).toHaveText('0.3.12');
+  await page.setViewportSize({width:80,height:500});
+  await expect(page.locator('body.popup')).toHaveCSS('width','400px');
+  await page.setViewportSize({width:400,height:900});
+  results.push({case:'a largura inicial estreita não comprime o popup de desktop',status:'PASS'});
+  const fileChooser = page.waitForEvent('filechooser');
+  await page.locator('#popup-file').click();
+  assert.equal((await fileChooser).isMultiple(), false);
+  results.push({case:'o clique abre a escolha nativa de um arquivo',status:'PASS'});
+  await expect(page.locator('#status')).toContainText('recusou a execução');
+  assert.deepEqual(await page.evaluate(()=>testCalls),{query:1,execute:1,get:0,opened:0});
   await page.screenshot({path:join(evidence,'idle-dark.png'),fullPage:true});
+  await page.getByText('Mais opções', {exact:true}).click();
+  await page.locator('details details > summary').click();
   const button=page.getByRole('button',{name:'Diagnosticar acesso local'});
   await button.focus(); await page.keyboard.press('Enter');
   const status=page.locator('#diagnostic-status');

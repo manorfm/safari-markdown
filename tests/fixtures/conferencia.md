@@ -74,6 +74,16 @@ fn bate(novo: u64, antigo: u64) -> bool {
 }
 ```
 
+```js
+// Rótulo usado na tela de conferência.
+const mensagem = "<em>Dados conferidos</em>";
+```
+
+```diff
+- modo = "espelho"
++ modo = "leitura"
+```
+
 ## Depois do corte
 
 Desligar o espelho, arquivar o banco antigo em modo leitura por 30 dias e registrar o horário do corte no [diário de operação](https://example.test/diario). Voltar ao [início](#diário-de-uma-migração-de-banco).

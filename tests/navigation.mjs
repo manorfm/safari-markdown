@@ -49,6 +49,7 @@ try {
     cert: await readFile(join(scratch, "cert")),
   };
   context = await chromium.launchPersistentContext(join(scratch, "profile"), {
+    locale: "pt-BR",
     headless: true,
     channel: "chromium",
     ignoreHTTPSErrors: true,

@@ -1,10 +1,10 @@
-# Safari Markdown 0.2.4 — investigação no Mac
+# Safari Markdown 0.3.12 — investigação no Mac
 
 Este código é experimental, não homologado no Safari. Execute primeiro o build e os testes do README da raiz. Não instale duas versões simultaneamente.
 
 ## Teste temporário sem projeto Xcode
 
-Nas versões do Safari que oferecem a opção, abra Safari → Ajustes → Desenvolvedor → Adicionar Extensão Temporária e selecione `extension/` ou o ZIP gerado. Siga a autenticação local solicitada para o teste não assinado, sem ampliar o acesso a sites. A extensão temporária é removida ao sair do Safari ou após 24 horas. Referência Apple: https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension . Esse caminho também precisa ser exercitado no Mac; não foi executado no Linux.
+Nas versões do Safari que oferecem a opção, abra Safari → Ajustes → Desenvolvedor → Adicionar Extensão Temporária e selecione `extension/` ou o ZIP gerado. Siga a autenticação local solicitada para o teste. A extensão temporária é removida ao sair do Safari ou após 24 horas. [Instruções da Apple para executar uma extensão](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension)
 
 ## Alternativa: preparar o projeto nativo
 
@@ -31,11 +31,15 @@ Referência Apple (consultada em 2026-12-28): https://developer.apple.com/docume
 ## Teste curto
 
 1. Abra o documento Markdown bruto que apresentou o problema. Antes de clicar no popup, observe se aparece leitura na **mesma aba e endereço**, sem importação nem segunda leitura do documento.
-2. No popup, confira 0.2.4 e clique **Verificar ativação automática**. É consulta ao receptor existente, não injeção. Registre somente o estado: `AUTO_RENDERED`, `AUTO_FAILED`, `AUTO_INELIGIBLE`, `AUTO_PENDING` ou `SCRIPT_UNCONFIRMED`.
-3. `SCRIPT_UNCONFIRMED` significa execução não confirmada. URL ausente e `URL_UNAVAILABLE` são sintomas separados; a causa permanece em aberto. Não atribua automaticamente a file, permissão ou Wasm.
-4. Se `AUTO_FAILED`, confira que a página original ficou intacta e tente **Ler texto da página**. O comando manual ainda pode parar quando a URL está ausente. Registre essa limitação sem confundi-la com a ativação automática.
-5. Abra HTML formatado e texto comum: não devem virar leitor automaticamente. Em Markdown com imagem externa, nada externo deve carregar antes do consentimento.
+2. Pressione **⌥M**. A extensão tenta ler Markdown bruto na aba ativa. Em caso de recusa, confirme que a aba original ficou intacta e que o popup oferece o seletor de arquivos.
+3. Em **Mais opções → Diagnóstico**, use **Verificar ativação automática** e **Diagnosticar acesso local**. `SCRIPT_UNCONFIRMED` se refere à ativação automática, `URL_UNAVAILABLE` à identificação da aba e `INJECTION_REJECTED` à tentativa de execução por gesto.
+4. Clique em **Escolher arquivo Markdown** no popup. No seletor, use **⌘⇧G** para colar o caminho. Confirme que a nova aba só abre após escolher o arquivo e apresenta o Markdown renderizado.
+5. Abra HTML formatado e texto comum e confirme que ambos são preservados. Em Markdown com imagem externa, confirme que o carregamento só ocorre após consentimento.
 
-Informe macOS, Safari, Xcode, versão 0.2.4, estado automático, leitor antes do clique (sim/não), mesma aba/endereço (sim/não), e resultado manual quando aplicável. Não envie conteúdo, URL ou caminho pessoal. Não amplie permissões globais para forçar o resultado.
+Informe macOS, Safari, Xcode, versão 0.3.12, estado automático, leitor antes do clique (sim/não), mesma aba/endereço (sim/não), e resultado manual quando aplicável. Não envie conteúdo, URL ou caminho pessoal. Não amplie permissões globais para forçar o resultado.
 
-`node examples/TESTAR-NAVEGACAO.mjs` é uma fixture HTTP opcional de navegação, não substitui a investigação do documento file original. Testes Chromium e falhas sintéticas não são homologação Safari.
+O Safari ignora esquemas `file:` nas permissões declaradas no manifesto. Registre os resultados por versão e plataforma. Para controle HTTP de navegação, use `node examples/TESTAR-NAVEGACAO.mjs`. [Compatibilidade de extensões no Safari](https://developer.apple.com/documentation/safariservices/assessing-your-safari-web-extension-s-browser-compatibility)
+
+No Safari 27.3 com macOS 27.3, o `.md` sintético ficou como texto bruto na mesma aba. A sonda temporária abriu pelo botão da extensão e chamou os comandos do popup. A consulta automática retornou `SCRIPT_UNCONFIRMED`, o diagnóstico observou `URL_UNAVAILABLE` e `INJECTION_REJECTED`, e o comando manual indicou a recusa e o seletor de arquivos. Os alvos macOS e iOS compilaram. A execução em iPhone e iPad segue sem validação.
+
+Com o popup compacto, o Safari 27.3 abriu a versão de teste por **⌥M** e ofereceu o seletor na aba local. Após informar o caminho com **⌘⇧G** e confirmar o arquivo, o Safari abriu o Markdown renderizado em uma nova aba e preservou a aba de origem.

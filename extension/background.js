@@ -1,4 +1,6 @@
-import { loadMarkdown } from "./wasm.js";
+import { loadMarkdown, MAX_BYTES } from "./wasm.js";
+import { realcar } from "./vendor/realce.js";
+import { folderImportId, offerFolderImport, receiveFolderImport } from "./vault-handoff.js";
 const api = globalThis.browser || globalThis.chrome;
 let renderer;
 const texto = (arquivo) =>
@@ -16,10 +18,18 @@ const BIBLIOTECAS = {
     "vendor/vega-lite.min.js",
     "vendor/vega-interpreter.js",
   ],
-  realce: ["vendor/realce.js"],
 };
 // Preferências de leitura valem para a sessão do navegador (sem permissão de armazenamento).
 let preferencias = null;
+const localFiles = new Map();
+const readerURL = api.runtime.getURL("reader.html");
+function takeLocalFile(id) {
+  const file = localFiles.get(id);
+  if (!file) return null;
+  localFiles.delete(id);
+  clearTimeout(file.expiry);
+  return { name: file.name, data: file.data };
+}
 function base64(buffer) {
   const bytes = new Uint8Array(buffer);
   let s = "";
@@ -50,6 +60,36 @@ async function carregarFaces() {
   return lista;
 }
 const tarefas = {
+  async "stage-vault-selection"(message, sender) {
+    if (sender.url?.split("#")[0] !== api.runtime.getURL("popup.html") ||
+        typeof message.id !== "string" || !folderImportId.test(message.id)) return { ok: false };
+    let forwarding;
+    const selection = await receiveFolderImport(message.id, "popup", {
+      prepare(folder) { forwarding = offerFolderImport(message.id, "reader", () => folder); },
+    });
+    return { ok: Boolean(selection && await forwarding) };
+  },
+  async "open-local-file"(message, sender) {
+    if (sender.url !== api.runtime.getURL("popup.html")) throw new Error("Origem inválida.");
+    const { name, data } = message;
+    if (typeof name !== "string" || typeof data !== "string" || data.length > Math.ceil(MAX_BYTES / 3) * 4) {
+      throw new Error("Arquivo inválido.");
+    }
+    const id = crypto.randomUUID();
+    const expiry = setTimeout(() => localFiles.delete(id), 30_000);
+    localFiles.set(id, { name, data, expiry });
+    try {
+      await api.tabs.create({ url: `${readerURL}#import-${id}` });
+    } catch (error) {
+      takeLocalFile(id);
+      throw error;
+    }
+    return { ok: true };
+  },
+  async "take-local-file"(message, sender) {
+    if (sender.url?.split("#")[0] !== readerURL) throw new Error("Origem inválida.");
+    return takeLocalFile(message.id);
+  },
   async render(message) {
     if (typeof message.source !== "string") throw new Error("Fonte inválida.");
     renderer ||= loadMarkdown().catch((error) => {
@@ -58,8 +98,23 @@ const tarefas = {
     });
     return { html: (await renderer)(message.source), css: await css };
   },
+  async realce(message) {
+    if (!Array.isArray(message.blocos)) throw new Error("Blocos inválidos.");
+    // O realce é decorativo. Limita o trabalho com documentos ou blocos muito extensos.
+    let restante = 65_536;
+    const tokens = await Promise.all(message.blocos.map((bloco) => {
+      const { codigo, linguagem } = bloco ?? {};
+      if (typeof codigo !== "string" || typeof linguagem !== "string" ||
+          codigo.length > 16_384 || codigo.length > restante) return null;
+      restante -= codigo.length;
+      return realcar(codigo, linguagem).catch(() => null);
+    }));
+    return { tokens };
+  },
   async biblioteca(message, sender) {
-    const files = BIBLIOTECAS[message.nome];
+    const files = Object.hasOwn(BIBLIOTECAS, message.nome) && BIBLIOTECAS[message.nome];
+    // Páginas da própria extensão carregam scripts do pacote; executeScript é para abas web.
+    if (files && sender.url?.split("#")[0] === readerURL) return { arquivos: files };
     if (!files || !sender.tab) throw new Error("Biblioteca indisponível.");
     await api.scripting.executeScript({
       target: { tabId: sender.tab.id, frameIds: [sender.frameId ?? 0] },

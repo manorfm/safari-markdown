@@ -13,7 +13,18 @@ const extension = resolve(process.env.EXT_DIR || "extension");
 const evidence = resolve(process.env.EVIDENCE_DIR || "evidence/ux-conferencia");
 await mkdir(evidence, { recursive: true });
 const scratch = await mkdtemp(join(process.env.TMPDIR || tmpdir(), "figuras-"));
-const fonte = await readFile(join(aqui, "fixtures/conferencia.md"), "utf8");
+const fonte = await readFile(join(aqui, "fixtures/conferencia.md"), "utf8") + [
+  "", "", "## Exemplo de palavras-chave", "", "```js",
+  "// return dentro do comentário",
+  'function validar(item) { if (typeof item !== "return") return String(item); }',
+  "```", "", "## Exemplo de JSON", "", "```json",
+  '{ "nome": "estação", "lote": 42, "ativo": true, "vazio": null }',
+  "```", "", "```",
+  '{ "resultados": ["aberto", -1.2e3, false, null] }',
+  "```", "", "```",
+  "{ exemplo_sem_aspas: true }",
+  "```", "",
+].join("\n");
 const bloco = (ling, n = 0) => [...fonte.matchAll(new RegExp("```" + ling + "\\n([\\s\\S]*?)```", "g"))][n][1];
 const results = [], errors = [], externos = [];
 let context, server, failure, version;
@@ -34,11 +45,13 @@ try {
   const base = `http://127.0.0.1:${server.address().port}`;
 
   context = await chromium.launchPersistentContext(join(scratch, "perfil"), {
+    locale: "pt-BR",
     headless: true,
     channel: "chromium",
     ...(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {}),
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
     viewport: { width: 1440, height: 900 },
+    colorScheme: "light",
   });
   version = context.browser()?.version() ?? "persistente";
   context.on("page", (p) => p.on("pageerror", (e) => errors.push(e.message)));
@@ -140,6 +153,56 @@ try {
   await leitor.getByRole("button", { name: "Copiar código Rust" }).click();
   assert.equal(await copiado(), bloco("rust"));
   ok("blocos de código copiados byte a byte");
+  const exemplosJS = leitor.locator("pre > code.language-js");
+  const javascript = exemplosJS.first();
+  const palavraChave = javascript.locator(".sm-tk--keyword", { hasText: /^const$/ });
+  await expect(palavraChave).toHaveCount(1);
+  await expect(palavraChave).toHaveCSS("font-weight", "500");
+  await expect(javascript.locator("[style]")).toHaveCount(0);
+  assert.equal(await javascript.textContent(), bloco("js"));
+  await expect(javascript.locator("em")).toHaveCount(0);
+  await leitor.getByRole("button", { name: "Copiar código JavaScript" }).first().click();
+  assert.equal(await copiado(), bloco("js"));
+
+  const contexto = exemplosJS.nth(1);
+  const retorno = contexto.locator(".sm-tk--keyword", { hasText: /^return$/ });
+  const identificador = contexto.locator(".sm-tk--symbol", { hasText: /^validar$/ });
+  const comentario = contexto.locator(".sm-tk--comment", { hasText: "return dentro do comentário" });
+  const texto = contexto.locator(".sm-tk--string", { hasText: '"return"' });
+  await expect(retorno).toHaveCount(1);
+  await expect(contexto.locator(".sm-tk--keyword", { hasText: /^typeof$/ })).toHaveCount(1);
+  await expect(contexto.locator(".sm-tk--keyword", { hasText: "!==" })).toHaveCount(0);
+  assert.equal(await contexto.textContent(), bloco("js", 1));
+  const corDoCodigo = (node) => node.evaluate((el) => getComputedStyle(el).color);
+  const coresDeContexto = () => Promise.all([retorno, identificador, comentario, texto, contexto].map(corDoCodigo));
+  const coresClaras = await coresDeContexto();
+  assert.equal(new Set(coresClaras).size, coresClaras.length);
+  const json = leitor.locator("pre > code.language-json", { hasText: '"estação"' });
+  const chaveJSON = json.locator(".sm-tk--json-key", { hasText: /^"nome"$/ });
+  const valorJSON = json.locator(".sm-tk--string", { hasText: /^"estação"$/ });
+  const numeroJSON = json.locator(".sm-tk--constant", { hasText: /^42$/ });
+  const literalJSON = json.locator(".sm-tk--json-literal", { hasText: /^true$/ });
+  await expect(json.locator(".sm-tk--json-literal", { hasText: /^null$/ })).toHaveCount(1);
+  const coresJSON = () => Promise.all([json, chaveJSON, valorJSON, numeroJSON, literalJSON].map(corDoCodigo));
+  const coresJSONClaras = await coresJSON();
+  assert.equal(new Set(coresJSONClaras).size, coresJSONClaras.length);
+  assert.equal(await json.textContent(), bloco("json"));
+  await leitor.locator(".sm-codigo", { hasText: '"estação"' }).getByRole("button", { name: "Copiar código JSON" }).click();
+  assert.equal(await copiado(), bloco("json"));
+  const jsonInferido = leitor.locator("pre > code.language-json", { hasText: '"resultados"' });
+  await expect(jsonInferido.locator(".sm-tk--json-literal", { hasText: /^false$/ })).toHaveCount(1);
+  await expect(jsonInferido.locator(".sm-tk--constant", { hasText: /^-1\.2e3$/ })).toHaveCount(1);
+  assert.equal(await jsonInferido.textContent(), '{ "resultados": ["aberto", -1.2e3, false, null] }\n');
+  const codigoSemLinguagem = leitor.locator("pre > code", { hasText: "exemplo_sem_aspas" });
+  await expect(codigoSemLinguagem.locator(".sm-tk")).toHaveCount(0);
+  assert.equal(await codigoSemLinguagem.textContent(), "{ exemplo_sem_aspas: true }\n");
+  const diff = leitor.locator("pre > code.language-diff");
+  const removida = diff.locator(".sm-tk--deleted").first();
+  const adicionada = diff.locator(".sm-tk--string").first();
+  await expect(removida).toBeVisible();
+  await expect(adicionada).toBeVisible();
+  assert.notEqual(await corDoCodigo(removida), await corDoCodigo(adicionada));
+  assert.equal(await diff.textContent(), bloco("diff"));
 
   // ---- permissão de recursos externos ----
   const externo = graficos.nth(1);
@@ -202,6 +265,16 @@ try {
   }
   ok("três estilos em 1440, 768 e 390 px sem rolagem lateral da página");
   await ajuste("tema", "escuro");
+  const coresEscuras = await coresDeContexto();
+  assert.equal(new Set(coresEscuras).size, coresEscuras.length);
+  coresEscuras.forEach((cor, i) => assert.notEqual(cor, coresClaras[i]));
+  const coresJSONEscuras = await coresJSON();
+  assert.equal(new Set(coresJSONEscuras).size, coresJSONEscuras.length);
+  coresJSONEscuras.forEach((cor, i) => assert.notEqual(cor, coresJSONClaras[i]));
+  ok("JSON explícito e inferido com cores em ambos os temas e cópia intacta");
+  await expect(retorno).toHaveCSS("font-weight", "500");
+  assert.notEqual(await corDoCodigo(removida), await corDoCodigo(adicionada));
+  ok("palavras-chave, funções, comentários e strings têm destaque por contexto nos dois temas");
   for (const estilo of ["editorial", "livro"]) {
     await ajuste("estilo", estilo);
     await diagrama.scrollIntoViewIfNeeded();

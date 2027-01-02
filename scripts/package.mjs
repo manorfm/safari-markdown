@@ -12,7 +12,7 @@ samples=Path('examples/navigation')
 version=json.loads((source/'manifest.json').read_text())['version']
 # Único pacote de teste temporário; sem harness ou instalador auxiliar.
 target=out/f'safari-markdown-{version}.zip'
-folders=('vendor','fonts','images','diagnostics')
+folders=('vendor','fonts','images','diagnostics','_locales')
 with zipfile.ZipFile(target,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as archive:
  files=[f for f in source.iterdir() if f.is_file()]+[f for d in folders for f in (source/d).rglob('*') if f.is_file()]
  for file in sorted(files):

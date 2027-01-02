@@ -1,10 +1,48 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><title>Safari Markdown</title><link rel="stylesheet" href="app.css"></head>
-<body class="popup"><h1>Safari Markdown</h1><p>Ensaio privado · <span id="version"></span></p>
-<p>Leitura automática somente de Markdown bruto já carregado, quando o navegador autoriza. Acesso local no Safari ainda não homologado. Não buscamos nem reabrimos o arquivo.</p>
-<button id="page">Ler texto da página</button><button id="selection">Ler seleção</button><button id="reader">Escolher arquivo ou colar</button>
-<p>Importar é uma ação opcional separada; não é o fluxo de arquivos já abertos.</p><p id="status" role="status"></p>
-<h2>Ativação automática</h2><p>Consulta o script já presente, sem injetar o leitor e sem ler o documento.</p><button id="activation">Verificar ativação automática</button><p id="activation-status" role="status" aria-live="polite"></p>
-<h2>Diagnóstico local</h2><p>Consulta por clique; não ativa o leitor, não mostra texto nem caminho. Sem URL, a identidade documental não pode ser garantida.</p>
-<button id="diagnostic">Diagnosticar acesso local</button><p id="diagnostic-status" role="status" aria-live="polite"></p>
-<script type="module" src="popup-bootstrap.mjs"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Safari Markdown</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="popup">
+  <header class="popup-header">
+    <h1>Safari Markdown</h1>
+    <kbd aria-label="Option M">⌥ M</kbd>
+  </header>
+  <p id="status" role="status" data-i18n="checkingTab">Checking this tab…</p>
+  <div class="popup-main-actions">
+    <label id="open-vault">
+      <span data-i18n="loadVault">Load vault</span>
+      <input id="popup-folder" type="file" webkitdirectory aria-label="Load vault" data-i18n-aria-label="loadVault">
+    </label>
+    <label id="reader">
+      <span data-i18n="chooseMarkdown">Choose Markdown file</span>
+      <input id="popup-file" type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" data-i18n-aria-label="chooseMarkdown" aria-label="Choose Markdown file">
+    </label>
+  </div>
+  <p id="folder-status" role="status"></p>
+  <p id="file-status" role="status"></p>
+  <button id="explore-remote-vault" type="button" data-i18n="loadDetectedVault" hidden>Load this vault</button>
+  <details>
+    <summary data-i18n="options">More options</summary>
+    <div class="popup-actions">
+      <button id="open-remote-vault" type="button" data-i18n="loadRemoteVault">Load remote vault</button>
+      <button id="try-markdown" type="button" data-i18n="checkTab">Check this tab</button>
+      <button id="page" type="button" data-i18n="readPage">Read page text</button>
+      <button id="selection" type="button" data-i18n="readSelection">Read selection</button>
+    </div>
+    <details>
+      <summary><span data-i18n="diagnostics">Diagnostics</span> <span id="version"></span></summary>
+      <div class="popup-actions">
+        <button id="activation" type="button" data-i18n="checkActivation">Check automatic activation</button>
+        <button id="diagnostic" type="button" data-i18n="checkLocal">Diagnose local access</button>
+      </div>
+      <p id="activation-status" role="status"></p>
+      <p id="diagnostic-status" role="status"></p>
+    </details>
+  </details>
+  <script type="module" src="popup-bootstrap.mjs"></script>
+</body>
+</html>

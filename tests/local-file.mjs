@@ -15,6 +15,7 @@ await writeFile(fixture,source);
 let context;
 try {
   context=await chromium.launchPersistentContext(profile,{
+    locale: "pt-BR",
     headless:true, channel:'chromium',executablePath:process.env.CHROMIUM_EXECUTABLE,
     args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`],
   });

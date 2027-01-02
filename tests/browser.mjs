@@ -17,6 +17,7 @@ const results = [],
   errors = [];
 try {
   context = await chromium.launchPersistentContext(userData, {
+    locale: "pt-BR",
     headless: true,
     channel: "chromium",
     ...(executablePath ? { executablePath } : {}),
@@ -131,13 +132,16 @@ try {
   await expect(page.locator("safari-markdown-reader code")).toHaveText(
     "ação\n",
   );
+  await page.getByRole("button", { name: "Leitura", exact: true }).click();
   await page.getByRole("button", { name: "Restaurar fonte" }).click();
   await expect(page.locator("safari-markdown-reader h1")).toHaveText("aÃ§Ã£o");
+  await page.getByRole("button", { name: "Leitura", exact: true }).click();
   await page.getByRole("button", { name: "Corrigir interpretação" }).click();
   await expect(page.locator("safari-markdown-reader h1")).toHaveText("ação");
   await expect(page.locator("safari-markdown-reader code")).toHaveText(
     "aÃ§Ã£o\n",
   );
+  await page.getByRole("button", { name: "Leitura", exact: true }).click();
   await page.getByRole("button", { name: "Restaurar fonte" }).click();
   await expect(page.locator("safari-markdown-reader h1")).toHaveText("aÃ§Ã£o");
   await expect(
@@ -165,6 +169,13 @@ try {
   assertEqual(download.suggestedFilename(), "ensaio.md");
   results.push({ case: "download forçado permanece download", status: "PASS" });
   const reader = await context.newPage();
+  const localHost = reader.locator("safari-markdown-reader");
+  const documentView = localHost.locator(".sm-doc");
+  const localMenu = localHost.getByRole("button", { name: "Leitura", exact: true });
+  const openLocalMenu = async () => {
+    if (!(await localHost.locator(".ajustes").isVisible())) await localMenu.click();
+  };
+  const openLocalForm = () => localHost.getByRole("button", { name: "Voltar à página" }).click();
   await reader.goto(`chrome-extension://${id}/reader.html#file`);
   await expect(reader.locator("#status")).toContainText("abertura direta");
   await expect(reader.locator("#file")).toBeFocused();
@@ -182,10 +193,11 @@ try {
   await reader
     .getByRole("button", { name: "Ler Markdown", exact: true })
     .click();
-  await expect(reader.locator("#document h1")).toHaveText("Ensaio Markdown");
-  await expect(reader.locator("#document table")).toHaveCount(1);
+  await expect(documentView.locator("h1")).toHaveText("Ensaio Markdown");
+  await expect(documentView.locator("table")).toHaveCount(1);
+  await expect(documentView.locator("pre > code.language-js .sm-tk").first()).toBeVisible();
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await reader.getByRole("button", { name: "Copiar", exact: true }).click();
+  await localHost.getByRole("button", { name: "Copiar código JavaScript", exact: true }).click();
   assertEqual(
     await reader.evaluate(() => navigator.clipboard.readText()),
     'const ação = "😀";\n',
@@ -195,8 +207,9 @@ try {
     status: "PASS",
   });
   await context.setOffline(true);
-  await reader.locator("#restore").click();
-  await expect(reader.locator("#document h1")).toHaveText("Ensaio Markdown");
+  await openLocalMenu();
+  await localHost.getByRole("button", { name: "Restaurar fonte" }).click();
+  await expect(documentView.locator("h1")).toHaveText("Ensaio Markdown");
   await context.setOffline(false);
   results.push({
     case: "processamento offline após carregar Wasm",
@@ -211,9 +224,7 @@ try {
         fullPage: true,
       });
       assertEqual(
-        await reader.evaluate(
-          () => document.documentElement.scrollWidth <= innerWidth,
-        ),
+        await localHost.evaluate((host) => host.scrollWidth <= host.clientWidth),
         true,
       );
     }
@@ -236,33 +247,41 @@ try {
         ["latin1", "windows1252"].includes(name) ? "latin1" : "utf8",
       ),
     ]);
-    await reader.locator("#edit").click();
+    if (!(await reader.locator("#entry").isVisible())) await openLocalForm();
     await reader.locator("#file").setInputFiles({
       name: name + ".md",
       mimeType: "text/plain",
       buffer: bytes,
     });
-    await expect(reader.locator("#document h1")).toContainText("ação");
+    await expect(documentView.locator("h1")).toBeVisible();
+    await expect(documentView.locator("h1")).toContainText("ação");
+    await openLocalMenu();
+    const downloadOriginal = localHost.getByRole("link", { name: "Baixar bytes originais" });
     const originalDownload = reader.waitForEvent("download");
-    await reader.locator("#download").click();
+    await downloadOriginal.click();
     const dl = await originalDownload;
     const actual = await readFile(await dl.path());
     if (!actual.equals(bytes)) throw new Error("Bytes originais alterados");
     assertEqual(
-      await reader.locator("#document code").textContent(),
+      await documentView.locator("code").textContent(),
       "const ação = 1;\n",
     );
-    const beforeCancel = await reader.locator("#document").textContent();
-    const originalHref = await reader.locator("#download").getAttribute("href");
-    await reader.locator("#edit").click();
+    const beforeCancel = await documentView.textContent();
+    const originalHref = await downloadOriginal.getAttribute("href");
+    const readerBeforeCancel = await localHost.elementHandle();
+    await openLocalForm();
+    await expect(localHost).toBeHidden();
     await reader.locator("#file").setInputFiles([]);
-    assertEqual(await reader.locator("#document").textContent(), beforeCancel);
-    assertEqual(
-      await reader.locator("#download").getAttribute("href"),
-      originalHref,
-    );
     await reader.locator("#file").dispatchEvent("cancel");
-    assertEqual(await reader.locator("#document").textContent(), beforeCancel);
+    await expect(reader.locator("#entry")).toBeVisible();
+    await reader.getByRole("button", { name: "Continuar leitura" }).click();
+    await expect(localHost).toBeVisible();
+    assertEqual(await readerBeforeCancel.evaluate((host) => host.isConnected), true);
+    await readerBeforeCancel.dispose();
+    assertEqual(await documentView.textContent(), beforeCancel);
+    await openLocalMenu();
+    assertEqual(await downloadOriginal.getAttribute("href"), originalHref);
+    await localMenu.click();
     results.push({
       case:
         "arquivo " +
@@ -271,26 +290,29 @@ try {
       status: "PASS",
     });
   }
-  await reader.locator("#edit").click();
+  await openLocalForm();
   await reader.locator("#source").fill("aÃ§Ã£o 😀\n\n```txt\naÃ§Ã£o\n```");
   await reader.locator("#render").click();
-  await reader.locator("#repair").click();
-  await expect(reader.locator("#document p")).toHaveText("ação 😀");
-  await expect(reader.locator("#document code")).toHaveText("aÃ§Ã£o\n");
-  await reader.locator("#original").click();
-  await expect(reader.locator("#raw")).toContainText("aÃ§Ã£o 😀");
-  await reader.locator("#restore").click();
-  await expect(reader.locator("#document p")).toHaveText("aÃ§Ã£o 😀");
+  await openLocalMenu();
+  await localHost.getByRole("button", { name: "Corrigir interpretação" }).click();
+  await expect(documentView.locator("p")).toHaveText("ação 😀");
+  await expect(documentView.locator("code")).toHaveText("aÃ§Ã£o\n");
+  await localHost.getByRole("button", { name: "Ver fonte", exact: true }).click();
+  await expect(localHost.locator(".sm-fonte--doc")).toContainText("aÃ§Ã£o 😀");
+  await openLocalMenu();
+  await localHost.getByRole("button", { name: "Restaurar fonte" }).click();
+  await expect(documentView.locator("p")).toHaveText("aÃ§Ã£o 😀");
   results.push({
     case: "colagem reparo reversível, fonte e código intactos",
     status: "PASS",
   });
-  await reader.locator("#edit").click();
+  await openLocalForm();
   await reader.locator("#source").fill("a�ão");
   await reader.locator("#render").click();
-  await reader.locator("#repair").click();
-  await expect(reader.locator("#status")).toContainText("irreversível");
-  await expect(reader.locator("#document p")).toHaveText("a�ão");
+  await openLocalMenu();
+  await localHost.getByRole("button", { name: "Corrigir interpretação" }).click();
+  await expect(localHost.locator(".sm-aviso__estado")).toContainText("irreversível");
+  await expect(documentView.locator("p")).toHaveText("a�ão");
   results.push({ case: "perda irreversível sinalizada", status: "PASS" });
   assertEqual(externalHits, 0);
   assertEqual(errors.length, 0);

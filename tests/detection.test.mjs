@@ -55,11 +55,36 @@ test("sinais Markdown inequívocos não dependem de extensão ou protocolo", () 
     assert.equal(isMarkdown(source), true, source);
 });
 
-test("texto comum ou ambíguo permanece intacto mesmo com nome ou MIME Markdown", () => {
+test("reconhece títulos sublinhados, ênfase forte e código inline em combinação com outros sinais", () => {
+  for (const source of [
+    "Guia rápido\r\n===========\r\n\r\n[Continuar](guia)",
+    "# Guia rápido\n\nUse **esses passos**.",
+    "# Guia rápido\n\nExecute `npm test`.",
+  ]) {
+    assert.equal(rawMarkdown(page("text/plain", [pre(source)])), source);
+  }
+  const malformed = "# Guia rápido\n\n```txt\nUse **esses passos**.";
+  assert.equal(rawMarkdown(page("text/plain", [pre(malformed)])), null);
+});
+
+test("MIME Markdown fornecido pelo navegador confirma um título isolado", () => {
+  const heading = "# Rascunho";
+  for (const mime of ["text/markdown", "TEXT/X-MARKDOWN; charset=utf-8"]) {
+    const owner = page(mime, [pre(heading)]);
+    assert.equal(rawMarkdown(owner), heading);
+    owner.head = { querySelector: () => ({ nodeName: "TITLE" }) };
+    assert.equal(rawMarkdown(owner), null);
+  }
+  assert.equal(rawMarkdown(page("text/plain", [pre(heading)], "https://example.test/README.md")), null);
+});
+
+test("texto comum ou ambíguo permanece intacto mesmo com nome Markdown", () => {
   for (const source of [
     "",
     "Texto comum.",
     "# Comentário isolado\n\nUma frase.",
+    "Use **essas palavras**.",
+    "Apenas `uma palavra`.",
     "[Um link](destino)",
     "- um\n- dois",
     "```txt\nbloco sem fim",
@@ -69,11 +94,20 @@ test("texto comum ou ambíguo permanece intacto mesmo com nome ou MIME Markdown"
     assert.equal(isMarkdown(source), false, source);
     assert.equal(
       rawMarkdown(
-        page("text/markdown", [pre(source)], "https://example.test/README.md"),
+        page("text/plain", [pre(source)], "https://example.test/README.md"),
       ),
       null,
     );
   }
+  assert.equal(rawMarkdown(page("text/markdown", [pre("Texto comum.")])), null);
+});
+
+test("front matter acompanha a leitura do corpo sem contar seus campos como Markdown", () => {
+  const header = "\ufeff---\r\ntitle: Meu documento\r\ntags:\r\n  - um\r\n  - dois\r\n...\r\n";
+  const source = header + "# Documento\r\n\r\nUma frase.";
+  assert.equal(rawMarkdown(page("text/plain", [pre(source)])), source);
+  assert.equal(isMarkdown(header + "Texto comum."), false);
+  assert.equal(isMarkdown("---\n# Título isolado\n---\n"), false);
 });
 
 test("documento bruto inteiro é obrigatório; página autoral e exemplo em pre não são o documento Markdown", () => {

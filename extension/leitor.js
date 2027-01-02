@@ -1,3 +1,5 @@
+import { language, uiText } from "./i18n.js";
+
 // Leitor de figuras dentro da própria aba (ShadowRoot do content script).
 // Porta da prévia aprovada (preview/app.js): código com cópia e realce,
 // Mermaid e Vega-Lite com vista de código no mesmo quadro, tabela↔gráfico, imagens e dados
@@ -6,12 +8,20 @@
 // As bibliotecas das figuras vêm do pacote e só entram quando o documento tem a figura.
 
 const SM_API = globalThis.browser || globalThis.chrome;
-const SM_ESTILOS = { editorial: "Editorial técnico", documentacao: "Documentação", livro: "Livro" };
-const SM_TEMAS = { sistema: "Sistema", claro: "Claro", escuro: "Escuro" };
-const SM_LINGUAGENS = { ts: "TypeScript", typescript: "TypeScript", js: "JavaScript", javascript: "JavaScript", bash: "Terminal", sh: "Terminal", shell: "Terminal", rust: "Rust", rs: "Rust", json: "JSON" };
+const SM_ESTILOS = { editorial: uiText("Editorial técnico"), documentacao: uiText("Documentação"), livro: uiText("Livro") };
+const SM_TEMAS = { sistema: uiText("Sistema"), claro: uiText("Claro"), escuro: uiText("Escuro") };
+const SM_LINGUAGENS = {
+  ts: "TypeScript", typescript: "TypeScript", js: "JavaScript", javascript: "JavaScript",
+  tsx: "TSX", jsx: "JSX",
+  bash: "Terminal", sh: "Terminal", shell: "Terminal", shellscript: "Terminal", zsh: "Terminal",
+  rust: "Rust", rs: "Rust", python: "Python", py: "Python", yaml: "YAML", yml: "YAML",
+  go: "Go", golang: "Go", swift: "Swift", toml: "TOML", diff: "Diff", patch: "Diff",
+  json: "JSON", jsonc: "JSONC", json5: "JSON5", jsonl: "JSONL", ndjson: "JSONL",
+};
+const SM_CLASSES_REALCE = new Set(["comment", "keyword", "string", "constant", "json-key", "json-literal", "symbol", "deleted"]);
 const SM_SAIDA = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 const SM_RE_IMAGEM = /^\[imagem bloqueada: (\S+) \| ([\s\S]*)\]$/;
-const SM_ALERTAS = { NOTE: "Nota", TIP: "Dica", IMPORTANT: "Importante", WARNING: "Atenção", CAUTION: "Cuidado" };
+const SM_ALERTAS = { NOTE: uiText("Nota"), TIP: uiText("Dica"), IMPORTANT: uiText("Importante"), WARNING: uiText("Atenção"), CAUTION: uiText("Cuidado") };
 
 function smEl(tag, attrs = {}, ...filhos) {
   const n = document.createElement(tag);
@@ -24,6 +34,39 @@ function smEl(tag, attrs = {}, ...filhos) {
   }
   for (const f of filhos) if (f != null) n.append(f);
   return n;
+}
+
+export function smRealcarCodigo(article) {
+  const codes = [...article.querySelectorAll("pre > code[class^='language-']")];
+  if (!codes.length) return Promise.resolve();
+  const blocos = codes.map((code) => ({
+    codigo: code.textContent,
+    linguagem: code.className.slice("language-".length).toLowerCase(),
+  }));
+  // O processo da extensão faz o trabalho fora do sandbox da página.
+  return SM_API.runtime.sendMessage({ type: "realce", blocos }).then((result) => {
+    codes.forEach((code, index) => {
+      const linhas = result?.tokens?.[index];
+      const { codigo } = blocos[index];
+      if (!linhas || !code.isConnected || code.textContent !== codigo) return;
+      const realcado = code.ownerDocument.createDocumentFragment();
+      const quebras = codigo.match(/\r\n|[\r\n]/g) ?? [];
+      linhas.forEach((linha, i) => {
+        if (i) realcado.append(quebras[i - 1] ?? "\n");
+        for (const [text, classe] of linha) {
+          if (!SM_CLASSES_REALCE.has(classe)) {
+            realcado.append(text);
+            continue;
+          }
+          const token = code.ownerDocument.createElement("span");
+          token.className = `sm-tk sm-tk--${classe}`;
+          token.textContent = text;
+          realcado.append(token);
+        }
+      });
+      if (realcado.textContent === codigo) code.replaceChildren(realcado);
+    });
+  }).catch(() => {});
 }
 
 // Desenhos constantes deste arquivo (nunca conteúdo do documento), montados por createElementNS.
@@ -59,7 +102,7 @@ function smHost(url) {
 function smMotivo(e) {
   // O carregador do Vega lança "503Service Unavailable" (status e texto colados).
   const m = String(e?.message ?? e).match(/(?:^|\D)([45]\d\d)(?!\d)/);
-  return m ? `o servidor respondeu ${m[1]}` : "a rede não respondeu";
+  return m ? uiText("o servidor respondeu $1", m[1]) : uiText("a rede não respondeu");
 }
 function smNumero(t) {
   const s = t.trim().replace(/\s/g, "");
@@ -79,9 +122,6 @@ function smRefInterna(v) {
   const s = v.trim();
   return s === "" || s.startsWith("#") || /^data:image\//i.test(s);
 }
-function smResolver(u) {
-  try { return new URL(u.trim(), location.href).href; } catch { return u.trim(); }
-}
 function smLimparCss(css) {
   const t = css.replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_, h) => String.fromCodePoint(Math.min(parseInt(h, 16), 0x10ffff) || 0xfffd))
@@ -91,9 +131,15 @@ function smLimparCss(css) {
     .replace(/(?:-webkit-)?(?:image-set|cross-fade)\s*\((?:[^()]|\([^()]*\))*\)/gi, "none")
     .replace(/url\s*\(\s*(["']?)(.*?)\1\s*\)/gi, (todo, _, alvo) => (alvo.trim().startsWith("#") ? todo : "none"));
 }
-function smLimparSvg(svg, permitido) {
+function smMarcarImagemSvg(el) {
+  const r = el.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "rect");
+  for (const k of ["x", "y", "width", "height", "transform"]) if (el.hasAttribute(k)) r.setAttribute(k, el.getAttribute(k));
+  r.setAttribute("rx", "4");
+  r.setAttribute("class", "sm-imagem-ausente");
+  el.replaceWith(r);
+}
+function smLimparSvg(svg, resolver, permitido) {
   const retiradas = [], mantidas = [];
-  const NS = "http://www.w3.org/2000/svg";
   for (const el of [svg, ...svg.querySelectorAll("*")]) {
     if (el !== svg && !svg.contains(el)) continue; // já saiu com um ancestral removido
     const nome = el.localName.toLowerCase();
@@ -108,17 +154,13 @@ function smLimparSvg(svg, permitido) {
       }
       if (SM_ATRIBUTOS_URL.has(n)) {
         if (smRefInterna(a.value)) continue;
-        const url = smResolver(a.value);
-        if (nome === "image" && permitido(url)) { mantidas.push([url, el]); continue; }
+        const url = resolver(a.value);
+        if (nome === "image" && url && permitido(url)) { mantidas.push([url, el]); continue; }
         el.removeAttribute(a.name);
-        retiradas.push(url);
+        if (url) retiradas.push(url);
         if (nome === "image") {
           // Lugar da imagem marcado, do mesmo tamanho: o diagrama não muda de forma.
-          const r = el.ownerDocument.createElementNS(NS, "rect");
-          for (const k of ["x", "y", "width", "height", "transform"]) if (el.hasAttribute(k)) r.setAttribute(k, el.getAttribute(k));
-          r.setAttribute("rx", "4");
-          r.setAttribute("class", "sm-imagem-ausente");
-          el.replaceWith(r);
+          smMarcarImagemSvg(el);
           break;
         }
       } else if (/url\s*\(|image-set|@import|\\/i.test(a.value)) a.value = smLimparCss(a.value);
@@ -131,8 +173,20 @@ function smLimparSvg(svg, permitido) {
 const smBibliotecas = new Map();
 function smBiblioteca(nome) {
   if (!smBibliotecas.has(nome))
-    smBibliotecas.set(nome, SM_API.runtime.sendMessage({ type: "biblioteca", nome }).then((r) => {
-      if (!r || r.error) throw new Error(r?.error || "biblioteca indisponível");
+    smBibliotecas.set(nome, SM_API.runtime.sendMessage({ type: "biblioteca", nome }).then(async (r) => {
+      if (!r || r.error) throw new Error(r?.error || uiText("biblioteca indisponível"));
+      // O processo devolve a lista fixa apenas para reader.html, sob script-src 'self'.
+      for (const arquivo of r.arquivos ?? []) {
+        await new Promise((resolve, reject) => {
+          const script = smEl("script", { src: SM_API.runtime.getURL(arquivo) });
+          script.addEventListener("load", () => { script.remove(); resolve(); }, { once: true });
+          script.addEventListener("error", () => {
+            script.remove();
+            reject(new Error(uiText("biblioteca indisponível")));
+          }, { once: true });
+          document.head.append(script);
+        });
+      }
     }).catch((e) => { smBibliotecas.delete(nome); throw e; }));
   return smBibliotecas.get(nome);
 }
@@ -153,9 +207,57 @@ function smFontes() {
   return smFontesProntas;
 }
 
+export function smCriarSuporteLeitor() {
+  const raiz = document.createElement("safari-markdown-reader");
+  raiz.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:block;overflow:auto";
+  return { raiz, sombra: raiz.attachShadow({ mode: "open" }) };
+}
+
+export function smEstilosLeitor(css, nativeControls = false) {
+  const shadowStyles = css.replace(
+    /:root((?:\[[^\]]+\])*)((?::not\([^)]*\))*)/g,
+    (_, attrs, nots) => ":host" + (attrs || nots ? "(" + attrs + nots + ")" : ""),
+  ).replace(/\bhtml\s*\{/g, ":host {");
+  if (!nativeControls) return shadowStyles;
+  // Ações nativas permanecem disponíveis em páginas que bloqueiam callbacks.
+  return shadowStyles.replace(
+    /:host\(((?:\[data-(?:tema|estilo)="[\w-]+"\]|:not\(\[data-(?:tema|estilo)="[\w-]+"\]\))+?)\)/g,
+    (_, selectors) => ".sm-shell" + selectors.replace(
+      /(:not\()?\[data-(tema|estilo)="([\w-]+)"\]\)?/g,
+      (_, negated, group, value) => {
+        const checked = `:has(input[name="sm-${group}"][value="${value}"]:checked)`;
+        return negated ? `:not(${checked})` : checked;
+      },
+    ),
+  );
+}
+
+function smAplicarPreferencias(raiz, preferencias) {
+  raiz.dataset.estilo = Object.hasOwn(SM_ESTILOS, preferencias?.estilo) ? preferencias.estilo : "editorial";
+  raiz.dataset.tema = Object.hasOwn(SM_TEMAS, preferencias?.tema) ? preferencias.tema : "sistema";
+  if (preferencias?.movimento === "reduzido" || preferencias?.movimento === "normal") {
+    raiz.dataset.movimento = preferencias.movimento;
+  }
+}
+
+function smControlesLeitura(raiz, movimento) {
+  function grupo(nome, rotulo, opcoes) {
+    return smEl("fieldset", { class: "seg", "data-grupo": nome }, smEl("legend", { text: rotulo }),
+      ...Object.entries(opcoes).map(([valor, texto]) => smEl("label", {},
+        smEl("input", { type: "radio", name: "sm-" + nome, value: valor, checked: valor === raiz.dataset[nome] }),
+        smEl("span", { text: texto }))));
+  }
+  return [
+    grupo("estilo", uiText("Estilo"), SM_ESTILOS),
+    grupo("tema", uiText("Tema"), SM_TEMAS),
+    movimento && smEl("label", { class: "interruptor" }, movimento, smEl("span", { text: uiText("Reduzir movimento") })),
+  ];
+}
+
 // Monta a leitura completa dentro de `raiz` (o elemento hospedeiro) e `sombra` (seu ShadowRoot).
 // Devolve o que o content script precisa para navegação e foco.
-function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, preferencias, aoFechar, aoCorrigir, aoRestaurar, aoPreferir }) {
+export function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, preferencias, baseURL = location.href, nativeControls = false, aoFechar, aoCorrigir, aoRestaurar, aoPreferir, arquivo, imagemLocal, tituloDocumento }) {
+  const obterImagemComoBlob = !baseURL || location.protocol.endsWith("-extension:");
   const reduzSO = matchMedia("(prefers-reduced-motion: reduce)");
   const escuroSO = matchMedia("(prefers-color-scheme: dark)");
   const renderizadores = new Set();
@@ -164,6 +266,34 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
   const externos = new Map();
   const permitidos = new Set();
   const cargas = new Map(); // dados de gráfico já pedidos: um pedido por endereço, por leitura
+  const recursosLocais = new AbortController();
+  const imagensLocais = new Map();
+  function resolverRecurso(endereco) {
+    try {
+      const url = new URL(endereco.trim(), baseURL ?? undefined);
+      return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+    } catch {
+      return null;
+    }
+  }
+  function obterImagemLocal(url) {
+    if (!imagensLocais.has(url)) {
+      // No importador, só um recurso autorizado chega aqui. O CSP conserva bloqueadas
+      // as referências diretas que bibliotecas ou SVGs possam criar.
+      const carga = fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: recursosLocais.signal })
+        .then((resposta) => {
+          if (!resposta.ok) throw new Error(uiText("Falha ao obter imagem."));
+          return resposta.blob();
+        })
+        .then((imagem) => {
+          if (recursosLocais.signal.aborted) throw new Error(uiText("Leitor fechado."));
+          return URL.createObjectURL(imagem);
+        })
+        .catch((erro) => { imagensLocais.delete(url); throw erro; });
+      imagensLocais.set(url, carga);
+    }
+    return imagensLocais.get(url);
+  }
   function registrarExterno(url, tipo, descricao, consumidor) {
     let x = externos.get(url);
     if (!x) externos.set(url, (x = { host: smHost(url), tipo, descricoes: new Set(), consumidores: new Set(), estado: "carregando", detalhe: "" }));
@@ -192,66 +322,99 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
   let seqDiagrama = 0, seqTabela = 0, seqVista = 0;
   const $ = (s) => sombra.querySelector(s);
 
-  raiz.dataset.estilo = SM_ESTILOS[preferencias?.estilo] ? preferencias.estilo : "editorial";
-  raiz.dataset.tema = SM_TEMAS[preferencias?.tema] ? preferencias.tema : "sistema";
-  if (preferencias?.movimento === "reduzido" || preferencias?.movimento === "normal") raiz.dataset.movimento = preferencias.movimento;
+  smAplicarPreferencias(raiz, preferencias);
 
   // ---------------- moldura ----------------
   const anuncioEl = smEl("div", { class: "sr-only", "aria-live": "polite" });
   const titulo = smEl("span", { class: "barra__titulo", text: "" });
-  const fechar = smEl("button", { type: "button", class: "botao barra__voltar", "aria-label": "Voltar à página" }, smIcone("voltar"), smEl("span", { class: "barra__rotulo", text: "Voltar à página" }));
-  const verFonte = smEl("button", { type: "button", class: "botao", "aria-pressed": "false", text: "Ver fonte" });
-  const abrirAjustes = smEl("button", { type: "button", class: "barra__ajustes", "aria-expanded": "false", "aria-controls": "sm-ajustes" }, smIcone("ajustes"), "Leitura");
-  const grupo = (nome, rotulo, opcoes, atual) => smEl("fieldset", { class: "seg", "data-grupo": nome }, smEl("legend", { text: rotulo }),
-    ...Object.entries(opcoes).map(([valor, texto]) => smEl("label", {}, smEl("input", { type: "radio", name: "sm-" + nome, value: valor, checked: valor === atual }), smEl("span", { text: texto }))));
+  const voltar = [smIcone("voltar"), smEl("span", { class: "barra__rotulo", text: uiText("Voltar à página") })];
+  const fechar = nativeControls
+    ? smEl("label", { class: "botao barra__voltar sm-native-toggle" },
+      smEl("input", { type: "checkbox", class: "sm-native-input sm-native-close", "aria-label": uiText("Voltar à página") }), ...voltar)
+    : smEl("button", { type: "button", class: "botao barra__voltar", "aria-label": uiText("Voltar à página") }, ...voltar);
+  const verFonte = nativeControls
+    ? smEl("label", { class: "botao sm-native-toggle" },
+      smEl("input", { type: "checkbox", class: "sm-native-input sm-native-source", "aria-label": uiText("Ver fonte") }),
+      smEl("span", { class: "sm-native-source-label", text: uiText("Ver fonte") }),
+      smEl("span", { class: "sm-native-reading-label", text: uiText("Ver leitura") }))
+    : smEl("button", { type: "button", class: "botao", "aria-pressed": "false", text: uiText("Ver fonte") });
+  const abrirAjustes = nativeControls
+    ? smEl("summary", { class: "barra__ajustes" }, smIcone("ajustes"), uiText("Leitura"))
+    : smEl("button", { type: "button", class: "barra__ajustes", "aria-expanded": "false", "aria-controls": "sm-ajustes" }, smIcone("ajustes"), uiText("Leitura"));
   const movimento = smEl("input", { type: "checkbox", role: "switch" });
-  const botaoExternos = smEl("button", { type: "button", class: "externos", "aria-haspopup": "dialog", hidden: true }, smEl("span", { class: "externos__ponto", "aria-hidden": "true" }), smEl("span", { class: "externos__rotulo", text: "Recursos externos" }));
+  const botaoExternos = smEl("button", { type: "button", class: "externos", "aria-haspopup": "dialog", hidden: true }, smEl("span", { class: "externos__ponto", "aria-hidden": "true" }), smEl("span", { class: "externos__rotulo", text: uiText("Recursos externos") }));
   const ajustes = smEl("div", { class: "ajustes", id: "sm-ajustes" },
-    grupo("estilo", "Estilo", SM_ESTILOS, raiz.dataset.estilo),
-    grupo("tema", "Tema", SM_TEMAS, raiz.dataset.tema),
-    smEl("label", { class: "interruptor" }, movimento, smEl("span", { text: "Reduzir movimento" })),
-    botaoExternos);
+    ...smControlesLeitura(raiz, nativeControls ? null : movimento),
+    nativeControls ? null : botaoExternos);
+  const painel = nativeControls
+    ? smEl("details", { class: "barra__menu sm-native-settings" }, abrirAjustes, ajustes)
+    : smEl("div", { class: "barra__menu" }, abrirAjustes, ajustes);
   const barra = smEl("header", { class: "barra" }, smEl("div", { class: "barra__linha" },
     fechar,
     smEl("p", { class: "barra__doc" }, smEl("span", { class: "barra__marca", text: "Safari Markdown" }), titulo),
-    smEl("nav", { class: "barra__acoes", "aria-label": "Leitor Markdown" }, verFonte, abrirAjustes),
-    ajustes));
+    smEl("nav", { class: "barra__acoes", "aria-label": uiText("Leitor Markdown") }, verFonte, painel)));
   const estado = smEl("span", { role: "status", class: "sm-aviso__estado", text: explicacao || "" });
-  const corrigir = smEl("button", { type: "button", class: "botao botao--fino", text: "Corrigir interpretação" });
-  const restaurar = smEl("button", { type: "button", class: "botao botao--fino", text: "Restaurar fonte" });
-  const aviso = smEl("p", { class: "sm-aviso" },
-    smEl("span", { class: "sm-aviso__texto", text: "Convertido nesta aba pelo núcleo local (Rust/WebAssembly). Nada é enviado; imagens e dados de fora só carregam com sua permissão." }),
-    estado, smEl("span", { class: "sm-aviso__acoes" }, corrigir, restaurar));
+  const corrigir = smEl("button", { type: "button", class: "botao botao--fino", text: uiText("Corrigir interpretação") });
+  const restaurar = smEl("button", { type: "button", class: "botao botao--fino", text: uiText("Restaurar fonte") });
+  if (!nativeControls) ajustes.append(smEl("div", { class: "sm-aviso__acoes" }, corrigir, restaurar,
+    arquivo && smEl("a", { class: "botao botao--fino", href: arquivo.url, download: arquivo.nome, text: uiText("Baixar bytes originais") })));
+  const aviso = smEl("p", { class: "sm-aviso" }, estado);
   const doc = smEl("article", { class: "sm-doc" });
-  const sumario = smEl("nav", { class: "sumario", "aria-label": "Neste documento", hidden: true });
+  const sumario = smEl("nav", { class: "sumario", "aria-label": uiText("Neste documento"), hidden: true });
   const main = smEl("main", { tabindex: "-1" }, doc);
   const pagina = smEl("div", { class: "pagina" }, sumario, main);
-  const bruto = smEl("pre", { class: "sm-fonte sm-fonte--doc", tabindex: "0", "aria-label": "Markdown recebido", hidden: true });
+  const bruto = smEl("pre", { class: "sm-fonte sm-fonte--doc", tabindex: "0", "aria-label": uiText("Markdown recebido"), hidden: !nativeControls });
   bruto.textContent = original;
 
   // Diálogos
   const fecharBotao = (texto, forte) => smEl("button", { type: "button", class: forte ? "botao botao--forte" : "botao", "data-fechar": true, text: texto });
   const zoomValor = smEl("output", { class: "dialogo__zoom", text: "100%" });
-  const palco = smEl("div", { class: "dialogo__palco", tabindex: "0", "aria-label": "Diagrama; use as setas para rolar" });
+  const palco = smEl("div", { class: "dialogo__palco", tabindex: "0", "aria-label": uiText("Diagrama; use as setas para rolar") });
   const dlgDiagrama = smEl("dialog", { class: "dialogo dialogo--diagrama", "aria-labelledby": "sm-dlg-diagrama" },
-    smEl("div", { class: "dialogo__cabeca" }, smEl("h2", { id: "sm-dlg-diagrama", text: "Diagrama ampliado" }),
+    smEl("div", { class: "dialogo__cabeca" }, smEl("h2", { id: "sm-dlg-diagrama", text: uiText("Diagrama ampliado") }),
       smEl("div", { class: "dialogo__acoes" },
-        smEl("button", { type: "button", class: "botao", "data-zoom": "-1", "aria-label": "Diminuir", text: "−" }), zoomValor,
-        smEl("button", { type: "button", class: "botao", "data-zoom": "1", "aria-label": "Aumentar", text: "+" }),
-        smEl("button", { type: "button", class: "botao", "data-zoom": "0", text: "Ajustar" }), fecharBotao("Fechar", true))),
+        smEl("button", { type: "button", class: "botao", "data-zoom": "-1", "aria-label": uiText("Diminuir"), text: "−" }), zoomValor,
+        smEl("button", { type: "button", class: "botao", "data-zoom": "1", "aria-label": uiText("Aumentar"), text: "+" }),
+        smEl("button", { type: "button", class: "botao", "data-zoom": "0", text: uiText("Ajustar") }), fecharBotao(uiText("Fechar"), true))),
     palco);
   const listaExternos = smEl("ul", { class: "lista-externos" });
-  const permitirTodos = smEl("button", { type: "button", class: "botao botao--forte", text: "Carregar todos" });
+  const permitirTodos = smEl("button", { type: "button", class: "botao botao--forte", text: uiText("Carregar todos") });
   const dlgExternos = smEl("dialog", { class: "dialogo dialogo--externos", "aria-labelledby": "sm-dlg-externos" },
     smEl("div", { class: "dialogo__corpo" },
-      smEl("h2", { id: "sm-dlg-externos", text: "Recursos de fora do documento" }),
-      smEl("p", { text: "Este documento aponta para endereços externos. Carregar revela a esses sites que você abriu o documento (endereço IP e horário). Sem permissão, o texto alternativo e a fonte continuam na página." }),
+      smEl("h2", { id: "sm-dlg-externos", text: uiText("Recursos de fora do documento") }),
+      smEl("p", { text: uiText("Este documento aponta para endereços externos. Carregar revela a esses sites que você abriu o documento (endereço IP e horário). Sem permissão, o texto alternativo e a fonte continuam na página.") }),
       listaExternos,
-      smEl("p", { class: "dica", text: "A permissão vale só para esta leitura. Ao recarregar ou navegar, volta a ser pedida." }),
-      smEl("div", { class: "dialogo__rodape" }, fecharBotao("Manter bloqueados"), permitirTodos)));
+      smEl("p", { class: "dica", text: uiText("A permissão vale só para esta leitura. Ao recarregar ou navegar, volta a ser pedida.") }),
+      smEl("div", { class: "dialogo__rodape" }, fecharBotao(uiText("Manter bloqueados")), permitirTodos)));
 
-  const shell = smEl("section", { class: "sm-shell" }, barra, aviso, pagina, bruto, anuncioEl, dlgDiagrama, dlgExternos);
+  const shell = smEl("section", { class: "sm-shell", lang: language }, barra, aviso, pagina, bruto, anuncioEl, dlgDiagrama, dlgExternos);
   sombra.append(shell);
+  smFontes();
+
+  function abrirTrecho(hash) {
+    if (!raiz.isConnected || raiz.hidden) return;
+    soltarAncora?.();
+    if (!hash) {
+      raiz.scrollTop = 0;
+      return;
+    }
+    try {
+      const id = decodeURIComponent(hash.slice(1));
+      sombra.getElementById(id)?.scrollIntoView({ block: "start" });
+    } catch {} // Um fragmento inválido não interrompe a leitura.
+  }
+  const navegarTrecho = () => abrirTrecho(location.hash);
+  shell.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = event.target.closest("a[href]");
+    if (!anchor || anchor.target === "_blank") return;
+    const destination = new URL(anchor.href);
+    if (destination.origin === location.origin && destination.pathname === location.pathname &&
+        destination.search === location.search && destination.hash) {
+      // Preserva o histórico nativo, inclusive ao clicar de novo na mesma âncora.
+      requestAnimationFrame(navegarTrecho);
+    }
+  });
 
   // ---------------- utilidades ----------------
   function anunciar(texto) {
@@ -260,7 +423,9 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
   }
   const movimentoReduzido = () => raiz.dataset.movimento === "reduzido" || (raiz.dataset.movimento !== "normal" && reduzSO.matches);
   const temaEfetivo = () => (raiz.dataset.tema === "sistema" ? (escuroSO.matches ? "escuro" : "claro") : raiz.dataset.tema);
-  const sonda = smEl("span", { "aria-hidden": "true", style: "position:absolute;visibility:hidden" });
+  const sonda = smEl("span", { "aria-hidden": "true" });
+  sonda.style.position = "absolute";
+  sonda.style.visibility = "hidden";
   const tela = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
   function cor(variavel) {
     if (!sonda.isConnected) shell.append(sonda);
@@ -291,55 +456,36 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
     }
   }
   function blocoCodigo(pre) {
-    const ling = pre.querySelector("code")?.className.match(/^language-([\w+-]+)$/)?.[1] ?? null;
     const fonte = pre.textContent;
-    const nome = SM_LINGUAGENS[ling] ?? (ling ? ling.toUpperCase() : "Código");
-    const rotulo = smEl("span", { class: "sm-codigo__copiar-rotulo", text: "Copiar" });
-    const botao = smEl("button", { type: "button", class: "sm-copiar", "aria-label": `Copiar código ${nome}` }, smIcone("copiar"), rotulo);
-    const novoPre = smEl("pre", { tabindex: "0", "aria-label": `Código ${nome}` }, smEl("code", { text: fonte }));
+    let ling = pre.querySelector("code")?.className.match(/^language-([\w+-]+)$/)?.[1]?.toLowerCase() ?? null;
+    // Aplica a mesma faixa de tamanho do realce a objetos e arrays JSON sem rótulo.
+    if (ling === null && fonte.length <= 16_384 && /^\s*[\[{]/.test(fonte)) {
+      try {
+        JSON.parse(fonte);
+        ling = "json";
+      } catch { /* O bloco pode ser código sem uma linguagem identificável. */ }
+    }
+    const nome = Object.hasOwn(SM_LINGUAGENS, ling) ? SM_LINGUAGENS[ling] : ling?.toUpperCase() ?? uiText("Código");
+    const rotulo = smEl("span", { class: "sm-codigo__copiar-rotulo", text: uiText("Copiar") });
+    const botao = smEl("button", { type: "button", class: "sm-copiar", "aria-label": uiText("Copiar código $1", nome) }, smIcone("copiar"), rotulo);
+    const novoPre = smEl("pre", { tabindex: "0", "aria-label": uiText("Código $1", nome) },
+      smEl("code", { class: ling ? `language-${ling}` : null, text: fonte }));
     const fig = smEl("figure", { class: "sm-codigo" },
       smEl("figcaption", { class: "sm-codigo__barra" }, smEl("span", { class: "sm-codigo__titulo", text: nome }), botao), novoPre);
-    fig.dataset.ling = ling ?? "";
-    fig._fonte = fonte;
     botao.addEventListener("click", async () => {
       const ok = await copiarTexto(fonte, novoPre);
       botao.dataset.estado = ok ? "copiado" : "falhou";
       botao.replaceChild(smIcone(ok ? "ok" : "copiar"), botao.firstChild);
       rotulo.textContent = ok ? "Copiado" : "Selecionado: use ⌘C";
-      anunciar(ok ? "Código copiado." : "Não foi possível copiar. O código está selecionado; use Command C.");
+      anunciar(ok ? uiText("Código copiado.") : uiText("Não foi possível copiar. O código está selecionado; use Command C."));
       clearTimeout(temporizadores.get(botao));
       temporizadores.set(botao, setTimeout(() => {
         delete botao.dataset.estado;
         botao.replaceChild(smIcone("copiar"), botao.firstChild);
-        rotulo.textContent = "Copiar";
+        rotulo.textContent = uiText("Copiar");
       }, 2200));
     });
     return fig;
-  }
-  async function aplicarRealce() {
-    const blocos = [...doc.querySelectorAll("figure.sm-codigo")].filter((f) => f.dataset.ling && SM_LINGUAGENS[f.dataset.ling]);
-    if (!blocos.length) return;
-    try { await smBiblioteca("realce"); } catch { return; }
-    const realcar = globalThis.__smRealce;
-    if (typeof realcar !== "function") return;
-    for (const fig of blocos) {
-      let linhas;
-      try { linhas = await realcar(fig._fonte.replace(/\n$/, ""), fig.dataset.ling); } catch { linhas = null; }
-      if (!linhas || !fig.isConnected) continue;
-      const code = smEl("code");
-      linhas.forEach((linha, i) => {
-        for (const [texto, c, cd] of linha) {
-          if (!c && !cd) { code.append(texto); continue; }
-          const s = smEl("span", { class: "sm-tk", text: texto });
-          if (c) s.style.setProperty("--c", c);
-          if (cd) s.style.setProperty("--cd", cd);
-          code.append(s);
-        }
-        if (i < linhas.length - 1) code.append("\n");
-      });
-      if (fig._fonte.endsWith("\n")) code.append("\n"); // o texto na tela é o mesmo do arquivo
-      fig.querySelector("pre code").replaceWith(code);
-    }
   }
 
   // ---------------- figuras: uma figura, duas vistas, uma ativa ----------------
@@ -347,14 +493,14 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
     return smEl("button", { type: "button", class: "sm-icone", "data-dica": dica, "aria-label": dica, ...attrs }, desenho);
   }
   function botaoCopiarIcone(fonte, pre, nome) {
-    const dica = `Copiar código ${nome}`;
+    const dica = uiText("Copiar código $1", nome);
     const b = botaoIcone(smIcone("copiar"), dica);
     b.addEventListener("click", async () => {
       const ok = await copiarTexto(fonte, pre);
       b.dataset.estado = ok ? "copiado" : "falhou";
       b.replaceChildren(smIcone(ok ? "ok" : "copiar"));
       b.dataset.dica = ok ? "Copiado" : "Selecionado: use ⌘C";
-      anunciar(ok ? "Código copiado." : "Não foi possível copiar. O código está selecionado; use Command C.");
+      anunciar(ok ? uiText("Código copiado.") : uiText("Não foi possível copiar. O código está selecionado; use Command C."));
       clearTimeout(temporizadores.get(b));
       temporizadores.set(b, setTimeout(() => { delete b.dataset.estado; b.replaceChildren(smIcone("copiar")); b.dataset.dica = dica; }, 2200));
     });
@@ -367,7 +513,7 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
     fig.replaceChildren(
       smEl("div", { class: "sm-falha", role: "note" },
         smEl("p", { class: "sm-falha__titulo", text: mensagem }),
-        smEl("p", { class: "sm-falha__texto", text: "A fonte do bloco segue abaixo, sem alteração." })),
+        smEl("p", { class: "sm-falha__texto", text: uiText("A fonte do bloco segue abaixo, sem alteração.") })),
       painelFonte(fonte, rotuloFonte));
   }
   function vistaCodigo(fonte, rotulo) {
@@ -413,11 +559,11 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
 
   // ---- Mermaid ----
   function blocoMermaid(fonte) {
-    const arte = smEl("div", { class: "sm-diagrama__arte", role: "img", "aria-label": "Diagrama em preparo" }, smEl("p", { class: "sm-espera", text: "Desenhando diagrama…" }));
-    const codigo = vistaCodigo(fonte, "Código do diagrama Mermaid");
+    const arte = smEl("div", { class: "sm-diagrama__arte", role: "img", "aria-label": uiText("Diagrama em preparo") }, smEl("p", { class: "sm-espera", text: uiText("Desenhando diagrama…") }));
+    const codigo = vistaCodigo(fonte, uiText("Código do diagrama Mermaid"));
     const vistas = smEl("div", { class: "sm-vistas" }, arte, codigo);
     const ferramentas = smEl("div", { class: "sm-ferramentas", role: "group", "aria-label": "Diagrama" });
-    const ampliar = botaoIcone(smIcone("ampliar"), "Ampliar diagrama", { disabled: true, "aria-haspopup": "dialog" });
+    const ampliar = botaoIcone(smIcone("ampliar"), uiText("Ampliar diagrama"), { disabled: true, "aria-haspopup": "dialog" });
     const copiarCodigo = botaoCopiarIcone(fonte, codigo, "Mermaid");
     ferramentas.append(ampliar);
     const quadro = smEl("div", { class: "sm-quadro sm-diagrama__quadro" }, ferramentas, vistas);
@@ -435,14 +581,14 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
       if (!urls.length || !fig.contains(quadro)) return;
       const h = smHost(urls[0]);
       quadro.after(falhas.length
-        ? avisoExterno({ urls, classe: "sm-externo-aviso", titulo: `A imagem de ${h} não carregou`, texto: "O diagrama aparece com o lugar da imagem marcado.", rotulo: "Tentar de novo" })
-        : avisoExterno({ urls, classe: "sm-externo-aviso", titulo: urls.length > 1 ? "Imagens externas não carregadas" : "Imagem externa não carregada", texto: `O diagrama aparece com o lugar da imagem marcado. Sem permissão, nada é pedido a ${h}.`, rotulo: urls.length > 1 ? `Carregar imagens (${urls.length})` : `Carregar imagem de ${h}` }));
+        ? avisoExterno({ urls, classe: "sm-externo-aviso", titulo: uiText("A imagem de $1 não carregou", h), texto: uiText("O diagrama aparece com o lugar da imagem marcado."), rotulo: uiText("Tentar de novo") })
+        : avisoExterno({ urls, classe: "sm-externo-aviso", titulo: urls.length > 1 ? uiText("Imagens externas não carregadas") : uiText("Imagem externa não carregada"), texto: uiText("O diagrama aparece com o lugar da imagem marcado. Sem permissão, nada é pedido a $1.", h), rotulo: urls.length > 1 ? uiText("Carregar imagens ($1)", urls.length) : uiText("Carregar imagem de $1", h) }));
     };
     const alternador = alternadorDeVistas({
       vistas, principal: arte, alternativa: codigo, ferramentas,
       rotulos: {
-        principal: { icone: "fonte", dica: "Ver código", anuncio: "Mostrando o diagrama." },
-        alternativa: { icone: "diagrama", dica: "Ver diagrama", anuncio: "Mostrando o código do diagrama, pronto para copiar." },
+        principal: { icone: "fonte", dica: uiText("Ver código"), anuncio: uiText("Mostrando o diagrama.") },
+        alternativa: { icone: "diagrama", dica: uiText("Ver diagrama"), anuncio: uiText("Mostrando o código do diagrama, pronto para copiar.") },
       },
       aoTrocar: (alt) => {
         (alt ? ampliar : copiarCodigo).replaceWith(alt ? copiarCodigo : ampliar);
@@ -461,7 +607,7 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
       const transborda = larguraNatural * 0.8 > arte.clientWidth;
       arte.tabIndex = transborda ? 0 : -1;
       fig.querySelector(".sm-dica-rolar")?.remove();
-      if (transborda) quadro.after(smEl("p", { class: "sm-dica-rolar", text: "Diagrama largo: role para o lado ou amplie." }));
+      if (transborda) quadro.after(smEl("p", { class: "sm-dica-rolar", text: uiText("Diagrama largo: role para o lado ou amplie.") }));
     };
     // Com o código à vista, só um pedido de carga explícito (permissão) desenha por trás dele:
     // a imagem é buscada agora, e o estado e o anúncio refletem a carga real, não a vista.
@@ -485,15 +631,32 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
           },
         });
         const valido = await m.parse(fonte, { suppressErrors: true });
-        if (!valido) throw new Error("sintaxe Mermaid inválida");
+        if (!valido) throw new Error(uiText("sintaxe Mermaid inválida"));
         const { svg: marcacao } = await m.render("sm-mermaid-" + Date.now().toString(36) + "-" + ++seqDiagrama, fonte);
         // Documento inerte: nada daqui é buscado até o SVG limpo entrar na página.
         const s = new DOMParser().parseFromString(marcacao, "image/svg+xml").documentElement;
-        if (s.localName !== "svg") throw new Error("saída inesperada");
-        const { retiradas, mantidas } = smLimparSvg(s, (u) => permitidos.has(u));
+        if (s.localName !== "svg") throw new Error(uiText("saída inesperada"));
+        const { retiradas, mantidas } = smLimparSvg(s, resolverRecurso, (u) => permitidos.has(u));
         urlsDiagrama.clear();
-        for (const u of retiradas) { urlsDiagrama.add(u); registrarExterno(u, "Imagem de diagrama", "Diagrama Mermaid", desenhar); }
-        for (const [u, el] of mantidas) { urlsDiagrama.add(u); registrarExterno(u, "Imagem de diagrama", "Diagrama Mermaid", desenhar); el.setAttribute("data-sm-externo", u); }
+        for (const u of retiradas) { urlsDiagrama.add(u); registrarExterno(u, uiText("Imagem de diagrama"), uiText("Diagrama Mermaid"), desenhar); }
+        for (const [u, el] of mantidas) {
+          urlsDiagrama.add(u);
+          registrarExterno(u, uiText("Imagem de diagrama"), uiText("Diagrama Mermaid"), desenhar);
+          el.setAttribute("data-sm-externo", u);
+        }
+        if (obterImagemComoBlob) {
+          await Promise.all(mantidas.map(async ([u, el]) => {
+            try {
+              const objeto = await obterImagemLocal(u);
+              el.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
+              el.setAttribute("href", objeto);
+            } catch {
+              marcarExterno(u, "falhou", uiText("a imagem não chegou"));
+              smMarcarImagemSvg(el);
+            }
+          }));
+          if (recursosLocais.signal.aborted) return;
+        }
         s.querySelectorAll(".sm-imagem-ausente").forEach((r) => { r.setAttribute("fill", cor("--sm-papel-2")); r.setAttribute("stroke", cor("--sm-regra-forte")); r.setAttribute("stroke-dasharray", "4 3"); });
         s.removeAttribute("height");
         s.setAttribute("aria-hidden", "true");
@@ -503,18 +666,18 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
           const u = img.getAttribute("data-sm-externo");
           if (estadoExterno(u) !== "carregado") marcarExterno(u, "carregando");
           img.addEventListener("load", () => { marcarExterno(u, "carregado"); avisoImagens(); }, { once: true });
-          img.addEventListener("error", () => { marcarExterno(u, "falhou", "a imagem não chegou"); avisoImagens(); }, { once: true });
+          img.addEventListener("error", () => { marcarExterno(u, "falhou", uiText("a imagem não chegou")); avisoImagens(); }, { once: true });
         }
         arte.replaceChildren(novo);
         avisoImagens();
         // Rótulos nunca abaixo de ~80% do tamanho de origem: se não couber, rola na horizontal.
         if (alternador.emAlternativa()) medirNaVolta = true; else medir();
         const primeira = fonte.trim().split("\n")[0];
-        arte.setAttribute("aria-label", (/flowchart|graph/.test(primeira) ? "Diagrama de fluxo." : "Diagrama.") + " O código em texto abre em “Ver código”.");
+        arte.setAttribute("aria-label", (/flowchart|graph/.test(primeira) ? uiText("Diagrama de fluxo.") : "Diagrama.") + uiText(" O código em texto abre em “Ver código”."));
         ampliar.disabled = false;
       } catch (e) {
         renderizadores.delete(desenhar);
-        falha(fig, `Não foi possível desenhar este diagrama (${String(e?.message ?? e).split("\n")[0].slice(0, 90)}).`, fonte, "Fonte do diagrama Mermaid");
+        falha(fig, uiText("Não foi possível desenhar este diagrama ($1).", String(e?.message ?? e).split("\n")[0].slice(0, 90)), fonte, uiText("Fonte do diagrama Mermaid"));
       }
     };
     renderizadores.add(desenhar);
@@ -538,17 +701,6 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
       legend: { labelColor: tinta2, titleColor: tinta2 },
     };
   }
-  function urlsExternas(spec) {
-    const achadas = [];
-    (function andar(o) {
-      if (!o || typeof o !== "object") return;
-      for (const [k, v] of Object.entries(o)) {
-        if (k === "url" && typeof v === "string") achadas.push(v);
-        else andar(v);
-      }
-    })(spec);
-    return achadas;
-  }
   async function desenharVega(alvo, spec, rotulo) {
     await smBiblioteca("vega");
     const { vega, vegaLite } = globalThis;
@@ -563,13 +715,13 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
     const carregarOriginal = loader.load.bind(loader);
     // Nenhum endereço sai sem permissão explícita, qualquer que seja o esquema.
     loader.sanitize = async (uri, opt) => {
-      if (!permitidos.has(smResolver(uri))) throw new Error("recurso externo sem permissão: " + smHost(uri));
+      if (!permitidos.has(resolverRecurso(uri))) throw new Error(uiText("recurso externo sem permissão: ") + smHost(uri));
       return sanitizarOriginal(uri, opt);
     };
     // Um pedido por endereço, compartilhado pelas figuras que o usam; o resultado (e não a
     // permissão) decide o estado. O Vega engole a falha de carga e desenha vazio: o estado guarda.
     loader.load = (uri, opt) => {
-      const url = smResolver(uri);
+      const url = resolverRecurso(uri);
       const chave = url + "\u0000" + (opt?.response ?? "text");
       if (!cargas.has(chave)) {
         marcarExterno(url, "carregando");
@@ -596,33 +748,40 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
     const fig = smEl("figure", { class: "sm-grafico sm-larga" });
     let spec;
     try { spec = JSON.parse(fonte); } catch {
-      falha(fig, "Este gráfico tem um erro na especificação Vega-Lite (JSON inválido).", fonte, "Fonte do gráfico Vega-Lite");
+      falha(fig, uiText("Este gráfico tem um erro na especificação Vega-Lite (JSON inválido)."), fonte, uiText("Fonte do gráfico Vega-Lite"));
       return { fig, desenhar: async () => {} };
     }
-    const descricao = typeof spec?.description === "string" ? spec.description : "Gráfico";
-    const arte = smEl("div", { class: "sm-grafico__arte" }, smEl("p", { class: "sm-espera", text: "Desenhando gráfico…" }));
-    const codigo = vistaCodigo(fonte, "Código do gráfico Vega-Lite");
+    const descricao = typeof spec?.description === "string" ? spec.description : uiText("Gráfico");
+    const arte = smEl("div", { class: "sm-grafico__arte" }, smEl("p", { class: "sm-espera", text: uiText("Desenhando gráfico…") }));
+    const codigo = vistaCodigo(fonte, uiText("Código do gráfico Vega-Lite"));
     const vistas = smEl("div", { class: "sm-vistas" }, arte, codigo);
-    const ferramentas = smEl("div", { class: "sm-ferramentas", role: "group", "aria-label": "Gráfico" });
+    const ferramentas = smEl("div", { class: "sm-ferramentas", role: "group", "aria-label": uiText("Gráfico") });
     const copiarCodigo = botaoCopiarIcone(fonte, codigo, "Vega-Lite");
     const quadro = smEl("div", { class: "sm-quadro sm-quadro--faixa sm-grafico__quadro" }, ferramentas, vistas);
     fig.append(quadro, smEl("figcaption", { class: "sm-legenda" }, smEl("span", { text: descricao })));
-    // Endereços relativos são resolvidos contra o documento e também pedem permissão.
-    const urls = urlsExternas(spec).map((u) => { try { return new URL(u, location.href).href; } catch { return u; } });
+    // A cópia de trabalho usa o endereço do documento quando ele está disponível.
     const especificacao = structuredClone(spec);
+    const urls = new Set();
+    let enderecoIndisponivel = false;
     (function trocar(o) {
       if (!o || typeof o !== "object") return;
       for (const [k, v] of Object.entries(o)) {
-        if (k === "url" && typeof v === "string") { try { o[k] = new URL(v, location.href).href; } catch {} }
-        else trocar(v);
+        if (k === "url" && typeof v === "string") {
+          const url = resolverRecurso(v);
+          if (url) {
+            o[k] = url;
+            urls.add(url);
+          } else enderecoIndisponivel = true;
+        } else trocar(v);
       }
     })(especificacao);
+    const enderecos = [...urls];
     let redesenharNaVolta = false;
     const alternador = alternadorDeVistas({
       vistas, principal: arte, alternativa: codigo, ferramentas,
       rotulos: {
-        principal: { icone: "fonte", dica: "Ver código", anuncio: "Mostrando o gráfico." },
-        alternativa: { icone: "grafico", dica: "Ver gráfico", anuncio: "Mostrando o código do gráfico, pronto para copiar." },
+        principal: { icone: "fonte", dica: uiText("Ver código"), anuncio: uiText("Mostrando o gráfico.") },
+        alternativa: { icone: "grafico", dica: uiText("Ver gráfico"), anuncio: uiText("Mostrando o código do gráfico, pronto para copiar.") },
       },
       aoTrocar: (alt) => {
         if (alt) ferramentas.prepend(copiarCodigo); else copiarCodigo.remove();
@@ -634,31 +793,40 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
     const desenhar = async ({ carregar = false } = {}) => {
       const oculto = alternador.emAlternativa();
       if (oculto && !carregar) { redesenharNaVolta = true; return; }
-      const bloqueadas = urls.filter((u) => !permitidos.has(u));
+      if (enderecoIndisponivel) {
+        arte.replaceChildren(smEl("p", {
+          class: "sm-bloqueado",
+          text: uiText("O gráfico precisa de um endereço HTTP ou HTTPS válido para carregar os dados. O conteúdo continua disponível em Ver código."),
+        }));
+        return;
+      }
+      const bloqueadas = enderecos.filter((u) => !permitidos.has(u));
       if (bloqueadas.length) {
         const h = smHost(bloqueadas[0]);
         arte._view?.finalize();
-        arte.replaceChildren(avisoExterno({ urls: bloqueadas, titulo: "Dados externos não carregados", texto: `Este gráfico busca dados em ${h}. Sem permissão, nada é pedido a esse endereço.`, rotulo: `Carregar dados de ${h}` }));
+        arte.replaceChildren(avisoExterno({ urls: bloqueadas, titulo: uiText("Dados externos não carregados"), texto: uiText("Este gráfico busca dados em $1. Sem permissão, nada é pedido a esse endereço.", h), rotulo: uiText("Carregar dados de $1", h) }));
         return;
       }
       try {
-        if (!arte.querySelector("svg")) arte.replaceChildren(smEl("p", { class: "sm-espera", role: "status", text: urls.length ? `Carregando dados de ${smHost(urls[0])}…` : "Desenhando gráfico…" }));
+        if (!arte.querySelector("svg")) arte.replaceChildren(smEl("p", { class: "sm-espera", role: "status", text: enderecos.length ? uiText("Carregando dados de $1…", smHost(enderecos[0])) : uiText("Desenhando gráfico…") }));
         await desenharVega(arte, especificacao, descricao);
-        const falhas = urls.filter((u) => estadoExterno(u) === "falhou");
+        const falhas = enderecos.filter((u) => estadoExterno(u) === "falhou");
         // Falha não se repete sozinha na volta: tentar de novo é decisão da pessoa.
         if (oculto) redesenharNaVolta = !falhas.length;
         if (falhas.length) {
           const x = externos.get(falhas[0]);
           arte._view?.finalize();
-          arte.replaceChildren(avisoExterno({ urls: falhas, falha: true, titulo: `Os dados de ${x.host} não carregaram`, texto: `${x.detalhe ? x.detalhe[0].toUpperCase() + x.detalhe.slice(1) + ". " : ""}O gráfico precisa desses dados; o código continua em Ver código.`, rotulo: "Tentar de novo" }));
+          arte.replaceChildren(avisoExterno({ urls: falhas, falha: true, titulo: uiText("Os dados de $1 não carregaram", x.host), texto: `${x.detalhe ? x.detalhe[0].toUpperCase() + x.detalhe.slice(1) + ". " : ""}${uiText("O gráfico precisa desses dados; o código continua em Ver código.")}`, rotulo: uiText("Tentar de novo") }));
         }
       } catch (e) {
         const msg = String(e?.message ?? e);
         renderizadores.delete(desenhar);
-        falha(fig, /fetch|load|network|Failed/i.test(msg) ? "Os dados do gráfico não chegaram. A fonte segue abaixo." : `Não foi possível desenhar este gráfico (${msg.slice(0, 90)}).`, fonte, "Fonte do gráfico Vega-Lite");
+        falha(fig, /fetch|load|network|Failed/i.test(msg) ? uiText("Os dados do gráfico não chegaram. A fonte segue abaixo.") : uiText("Não foi possível desenhar este gráfico ($1).", msg.slice(0, 90)), fonte, uiText("Fonte do gráfico Vega-Lite"));
       }
     };
-    for (const u of urls) registrarExterno(u, "Dados de gráfico", descricao, desenhar);
+    if (!enderecoIndisponivel) {
+      for (const u of enderecos) registrarExterno(u, uiText("Dados de gráfico"), descricao, desenhar);
+    }
     renderizadores.add(desenhar);
     return { fig, desenhar };
   }
@@ -697,7 +865,7 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
         { mark: { type: "text", align: "left", dx: 5, baseline: "middle" }, encoding: { text: { field: "rotulo" }, color: { value: null } } },
       ],
     };
-    const descricao = `Gráfico de barras da tabela: ${series.join(", ")} por ${(cab[0] || "linha").toLowerCase()}.`;
+    const descricao = uiText("Gráfico de barras da tabela: $1 por $2.", series.join(", "), (cab[0] || uiText("linha")).toLowerCase());
     arte.setAttribute("aria-label", descricao);
     const desenhar = async () => {
       if (!mostrandoGrafico) return;
@@ -707,19 +875,19 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
         s.padding = { right: 110 };
         await desenharVega(arte, s, descricao);
       } catch {
-        arte.replaceChildren(smEl("p", { class: "sm-falha__titulo", text: "Não foi possível desenhar o gráfico. A tabela continua disponível." }));
+        arte.replaceChildren(smEl("p", { class: "sm-falha__titulo", text: uiText("Não foi possível desenhar o gráfico. A tabela continua disponível.") }));
       }
     };
     renderizadores.add(desenhar);
     alternadorDeVistas({
       vistas, principal: regiao, alternativa: arte, ferramentas,
       rotulos: {
-        principal: { icone: "grafico", dica: "Ver como gráfico", anuncio: "Mostrando a tabela." },
-        alternativa: { icone: "tabela", dica: "Ver como tabela", anuncio: "Mostrando o gráfico da tabela." },
+        principal: { icone: "grafico", dica: uiText("Ver como gráfico"), anuncio: uiText("Mostrando a tabela.") },
+        alternativa: { icone: "tabela", dica: uiText("Ver como tabela"), anuncio: uiText("Mostrando o gráfico da tabela.") },
       },
       aoTrocar: (alt) => {
         mostrandoGrafico = alt;
-        if (alt && !arte.querySelector("svg")) arte.replaceChildren(smEl("p", { class: "sm-espera", text: "Desenhando gráfico…" }));
+        if (alt && !arte.querySelector("svg")) arte.replaceChildren(smEl("p", { class: "sm-espera", text: uiText("Desenhando gráfico…") }));
         if (alt) desenhar();
       },
     });
@@ -728,23 +896,58 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
 
   // ---- Imagem que o núcleo bloqueou ----
   function blocoImagem(endereco, alt) {
-    let url;
-    try { url = new URL(endereco, location.href).href; } catch { url = endereco; }
-    const h = smHost(url);
     const fig = smEl("figure", { class: "sm-figura sm-larga" });
-    const descricaoAlt = smEl("p", { class: "sm-bloqueado__alt" }, smEl("span", { class: "sr-only", text: "Descrição: " }), alt || "Sem descrição");
-    fig.append(avisoExterno({ urls: [url], classe: "sm-bloqueado--imagem", titulo: "Imagem externa não carregada", extra: descricaoAlt, rotulo: `Carregar imagem de ${h}` }));
-    const desenhar = () => {
+    const local = imagemLocal?.(endereco);
+    if (local) {
+      fig.append(smEl("img", { src: local, alt, decoding: "async" }), smEl("figcaption", { class: "sm-legenda", text: alt }));
+      return { fig };
+    }
+    const url = resolverRecurso(endereco);
+    const descricaoAlt = smEl("p", { class: "sm-bloqueado__alt" }, smEl("span", { class: "sr-only", text: uiText("Descrição: ") }), alt || uiText("Sem descrição"));
+    if (!url) {
+      fig.append(avisoExterno({
+        urls: [], classe: "sm-bloqueado--imagem", titulo: uiText("Endereço de imagem indisponível"), extra: descricaoAlt,
+        texto: uiText("A imagem precisa de um endereço HTTP ou HTTPS válido."), acao: null,
+      }));
+      return { fig };
+    }
+    const h = smHost(url);
+    const abrirImagem = () => smEl("a", { href: url, target: "_self", class: "botao", rel: "noreferrer", referrerpolicy: "no-referrer" },
+      smIcone("externo"), uiText("Abrir imagem de $1", h));
+    if (nativeControls) {
+      const link = abrirImagem();
+      fig.append(avisoExterno({
+        urls: [url], classe: "sm-bloqueado--imagem", titulo: uiText("Imagem externa não carregada"), extra: descricaoAlt,
+        texto: link ? uiText("Esta página bloqueia o carregamento no leitor. O link abre a imagem nesta aba.") : uiText("O endereço da imagem não pode ser aberto pelo leitor."),
+        acao: link,
+      }));
+      return { fig };
+    }
+    fig.append(avisoExterno({ urls: [url], classe: "sm-bloqueado--imagem", titulo: uiText("Imagem externa não carregada"), extra: descricaoAlt, rotulo: uiText("Carregar imagem de $1", h) }));
+    const desenhar = async () => {
       if (!permitidos.has(url)) return;
-      const img = smEl("img", { src: url, alt: alt || "", decoding: "async", referrerpolicy: "no-referrer" });
+      const img = smEl("img", { alt: alt || "", decoding: "async", referrerpolicy: "no-referrer" });
       img.addEventListener("load", () => marcarExterno(url, "carregado"), { once: true });
-      img.addEventListener("error", () => {
-        marcarExterno(url, "falhou", "a imagem não chegou");
-        fig.replaceChildren(avisoExterno({ urls: [url], falha: true, titulo: `A imagem de ${h} não carregou`, extra: descricaoAlt.cloneNode(true), rotulo: "Tentar de novo" }));
-      }, { once: true });
+      function falhaImagem() {
+        marcarExterno(url, "falhou", uiText("a imagem não chegou"));
+        const aviso = avisoExterno({ urls: [url], falha: true, titulo: uiText("A imagem de $1 não carregou", h), extra: descricaoAlt.cloneNode(true), rotulo: uiText("Tentar de novo") });
+        aviso.append(abrirImagem());
+        fig.replaceChildren(aviso);
+      }
+      img.addEventListener("error", falhaImagem, { once: true });
+      if (!obterImagemComoBlob) img.src = url;
+      else {
+        try {
+          img.src = await obterImagemLocal(url);
+          if (recursosLocais.signal.aborted) return;
+        } catch {
+          if (!recursosLocais.signal.aborted) falhaImagem();
+          return;
+        }
+      }
       fig.replaceChildren(img, smEl("figcaption", { class: "sm-legenda", text: alt }));
     };
-    registrarExterno(url, "Imagem", alt, desenhar);
+    registrarExterno(url, uiText("Imagem"), alt, desenhar);
     return { fig };
   }
 
@@ -809,14 +1012,19 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
   }
   // Mesmos identificadores dentro do quadro (tabelas, vistas) não podem colidir com títulos.
   const h1 = doc.querySelector("h1");
-  titulo.textContent = h1 ? h1.textContent : decodeURIComponent(location.pathname.split("/").pop() || location.host || "Documento");
+  const nome = baseURL ? location.pathname.split("/").pop() || location.host : "";
+  let tituloPadrao = tituloDocumento || arquivo?.nome || nome || "Documento";
+  if (!tituloDocumento && !arquivo && nome) {
+    try { tituloPadrao = decodeURIComponent(nome); } catch {}
+  }
+  titulo.textContent = h1?.textContent || tituloPadrao;
 
   // Sumário (aparece no estilo Documentação, em telas largas)
   const titulos = [...doc.querySelectorAll("h2")];
   if (titulos.length > 1) {
     const lista = smEl("ol");
     for (const h of titulos) lista.append(smEl("li", {}, smEl("a", { href: "#" + encodeURIComponent(h.id), text: h.textContent.trim() })));
-    sumario.replaceChildren(smEl("p", { class: "sumario__titulo", text: "Neste documento" }), lista);
+    sumario.replaceChildren(smEl("p", { class: "sumario__titulo", text: uiText("Neste documento") }), lista);
     sumario.hidden = false;
     const links = new Map([...lista.querySelectorAll("a")].map((a, i) => [titulos[i].id, a]));
     const obs = new IntersectionObserver((entradas) => {
@@ -829,17 +1037,17 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
   }
 
   // ---------------- consentimento de recursos externos ----------------
-  const SM_ESTADO_ROTULO = { bloqueado: "Carregar", carregando: "Carregando…", carregado: "Carregado", falhou: "Tentar de novo" };
+  const SM_ESTADO_ROTULO = { bloqueado: "Carregar", carregando: "Carregando…", carregado: "Carregado", falhou: uiText("Tentar de novo") };
   const itensExternos = new Map();
   function atualizarExternos() {
     const contagem = { bloqueado: 0, carregando: 0, carregado: 0, falhou: 0 };
     for (const u of externos.keys()) contagem[estadoExterno(u)]++;
     const total = externos.size;
     botaoExternos.hidden = total === 0;
-    const [estado, rotulo] = contagem.bloqueado ? ["bloqueado", `Externos bloqueados (${contagem.bloqueado})`]
-      : contagem.falhou ? ["falhou", `Externos com falha (${contagem.falhou})`]
-      : contagem.carregando ? ["carregando", "Carregando externos…"]
-      : ["liberado", `Externos carregados (${total})`];
+    const [estado, rotulo] = contagem.bloqueado ? ["bloqueado", uiText("Externos bloqueados ($1)", contagem.bloqueado)]
+      : contagem.falhou ? ["falhou", uiText("Externos com falha ($1)", contagem.falhou)]
+      : contagem.carregando ? ["carregando", uiText("Carregando externos…")]
+      : ["liberado", uiText("Externos carregados ($1)", total)];
     botaoExternos.dataset.estado = estado;
     botaoExternos.querySelector(".externos__rotulo").textContent = rotulo;
     // Cada endereço guarda o seu item: atualizar muda texto e estado no lugar, sem recriar o
@@ -857,12 +1065,12 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
       if (listaExternos.children[i] !== item.li) listaExternos.insertBefore(item.li, listaExternos.children[i] ?? null);
       item.li.dataset.estado = e;
       item.tipo.textContent = `${x.tipo} · ${x.host}`;
-      item.desc.textContent = [...x.descricoes].join(" · ") + (e === "falhou" ? ` — não carregou${x.detalhe ? ` (${x.detalhe})` : ""}` : "");
+      item.desc.textContent = [...x.descricoes].join(" · ") + (e === "falhou" ? `${uiText(" — não carregou")}${x.detalhe ? ` (${x.detalhe})` : ""}` : "");
       item.botao.textContent = SM_ESTADO_ROTULO[e];
       if (e === "carregado" || e === "carregando") item.botao.setAttribute("aria-disabled", "true"); else item.botao.removeAttribute("aria-disabled");
     });
     permitirTodos.disabled = contagem.bloqueado + contagem.falhou === 0;
-    permitirTodos.textContent = contagem.bloqueado ? "Carregar todos" : "Tentar de novo";
+    permitirTodos.textContent = contagem.bloqueado ? uiText("Carregar todos") : uiText("Tentar de novo");
   }
   // Permitir (ou tentar de novo) redesenha todas as figuras que usam cada endereço, não só a
   // última registrada; os dados de gráfico saem num pedido só, compartilhado (cargas).
@@ -880,11 +1088,11 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
     const alvos = new Set(urls.flatMap((u) => [...(externos.get(u)?.consumidores ?? [])]));
     const figura = origem?.closest?.("figure");
     figuraDaIntencao = figura ?? null;
-    anunciar(urls.length > 1 ? "Carregando recursos externos." : `Carregando de ${smHost(urls[0])}.`);
+    anunciar(urls.length > 1 ? uiText("Carregando recursos externos.") : uiText("Carregando de $1.", smHost(urls[0])));
     await Promise.all([...alvos].map((r) => Promise.resolve(r({ carregar: true })).catch(() => {})));
     const concluir = () => {
       const falhas = urls.filter((u) => estadoExterno(u) === "falhou");
-      anunciar(falhas.length ? `Não foi possível carregar de ${smHost(falhas[0])}.` : urls.length > 1 ? "Recursos externos carregados." : `Carregado de ${smHost(urls[0])}.`);
+      anunciar(falhas.length ? uiText("Não foi possível carregar de $1.", smHost(falhas[0])) : urls.length > 1 ? uiText("Recursos externos carregados.") : uiText("Carregado de $1.", smHost(urls[0])));
       // O botão clicado some quando a figura carrega; o foco vai para a figura só se ficou sem
       // lugar. Se a pessoa já o levou a outro ponto, a conclusão não o puxa de volta.
       // Uma conclusão antiga não decide: se o foco ficou sem lugar, ele vai para a figura da
@@ -901,7 +1109,7 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
     // Passou da espera: diz que ainda carrega (não que carregou) e anuncia quando terminar.
     const pendente = urls.find((u) => estadoExterno(u) === "carregando");
     if (!pendente) return concluir();
-    anunciar(`Ainda carregando de ${smHost(pendente)}.`);
+    anunciar(uiText("Ainda carregando de $1.", smHost(pendente)));
     externosAssentados(urls).then(concluir);
   }
   // Imagens só terminam no load/error do elemento. Resolve true quando nenhum endereço está
@@ -919,14 +1127,16 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
     });
   }
   // Aviso de recurso externo (bloqueado ou com falha), com o endereço e uma ação só.
-  function avisoExterno({ urls, titulo, texto, rotulo, classe = "", extra = null, falha = false }) {
-    const botao = smEl("button", { type: "button", class: "botao" }, smIcone("externo"), rotulo);
-    botao.addEventListener("click", () => permitir(urls, botao));
+  function avisoExterno({ urls, titulo, texto, rotulo, classe = "", extra = null, falha = false, acao }) {
+    if (acao === undefined) {
+      acao = smEl("button", { type: "button", class: "botao" }, smIcone("externo"), rotulo);
+      acao.addEventListener("click", (evento) => permitir(urls, evento.currentTarget));
+    }
     return smEl("div", { class: `sm-bloqueado ${falha ? "sm-bloqueado--falha" : ""} ${classe}`.trim(), role: falha ? "alert" : "note" },
       smEl("p", { class: "sm-bloqueado__titulo", text: titulo }),
       extra, texto ? smEl("p", { text: texto }) : null,
-      smEl("p", { class: "sm-bloqueado__url", text: urls.length > 1 ? `${urls[0]} e mais ${urls.length - 1}` : urls[0] }),
-      botao);
+      smEl("p", { class: "sm-bloqueado__url", text: urls.length > 1 ? uiText("$1 e mais $2", urls[0], urls.length - 1) : urls[0] }),
+      acao);
   }
   atualizarExternos();
 
@@ -1087,7 +1297,7 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
     salvar();
     ancorar(ponto);
     const trecho = ponto && raiz.scrollTop > 4 ? nomeDoTrecho(ponto.b) : null;
-    anunciar(`Estilo ${SM_ESTILOS[valor]}.` + (trecho ? ` Você continua em “${trecho}”.` : ""));
+    anunciar(uiText("Estilo $1.", SM_ESTILOS[valor]) + (trecho ? uiText(" Você continua em “$1”.", trecho) : ""));
   }
   async function trocarTema(valor) {
     if (raiz.dataset.tema === valor) return;
@@ -1097,7 +1307,7 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
     restaurarPonto(ponto);
     ancorar(ponto);
     await redesenharTudo();
-    anunciar(`Tema ${SM_TEMAS[valor]}${valor === "sistema" ? ` (agora ${temaEfetivo()})` : ""}.`);
+    anunciar(valor === "sistema" ? uiText("Tema $1 (agora $2).", SM_TEMAS[valor], SM_TEMAS[temaEfetivo() === "escuro" ? "escuro" : "claro"]) : uiText("Tema $1.", SM_TEMAS[valor]));
   }
   for (const r of ajustes.querySelectorAll('input[name="sm-estilo"]')) r.addEventListener("change", () => r.checked && trocarEstilo(r.value));
   for (const r of ajustes.querySelectorAll('input[name="sm-tema"]')) r.addEventListener("change", () => r.checked && trocarTema(r.value));
@@ -1105,43 +1315,44 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
   movimento.addEventListener("change", () => {
     raiz.dataset.movimento = movimento.checked ? "reduzido" : "normal";
     salvar();
-    anunciar(movimento.checked ? "Movimento reduzido." : "Movimento ativado.");
+    anunciar(movimento.checked ? uiText("Movimento reduzido.") : uiText("Movimento ativado."));
   });
   const aoMudarMovimento = () => { if (!raiz.dataset.movimento) movimento.checked = reduzSO.matches; };
   const aoMudarTema = () => { if (raiz.dataset.tema === "sistema") redesenharTudo(); };
   reduzSO.addEventListener("change", aoMudarMovimento);
   escuroSO.addEventListener("change", aoMudarTema);
 
-  const fecharPainel = (devolverFoco) => {
-    abrirAjustes.setAttribute("aria-expanded", "false");
-    ajustes.classList.remove("aberto");
-    if (devolverFoco) abrirAjustes.focus({ preventScroll: true });
-  };
-  abrirAjustes.addEventListener("click", () => {
-    const aberto = abrirAjustes.getAttribute("aria-expanded") === "true";
-    abrirAjustes.setAttribute("aria-expanded", String(!aberto));
-    ajustes.classList.toggle("aberto", !aberto);
-    if (!aberto) ajustes.querySelector("input:checked")?.focus({ preventScroll: true });
-  });
-  ajustes.addEventListener("keydown", (e) => { if (e.key === "Escape" && ajustes.classList.contains("aberto")) fecharPainel(true); });
-  shell.addEventListener("click", (e) => { if (ajustes.classList.contains("aberto") && !barra.contains(e.target)) fecharPainel(false); });
+  if (!nativeControls) {
+    const fecharPainel = (devolverFoco) => {
+      abrirAjustes.setAttribute("aria-expanded", "false");
+      ajustes.classList.remove("aberto");
+      if (devolverFoco) abrirAjustes.focus({ preventScroll: true });
+    };
+    abrirAjustes.addEventListener("click", () => {
+      const aberto = abrirAjustes.getAttribute("aria-expanded") === "true";
+      abrirAjustes.setAttribute("aria-expanded", String(!aberto));
+      ajustes.classList.toggle("aberto", !aberto);
+      if (!aberto) ajustes.querySelector("input:checked")?.focus({ preventScroll: true });
+    });
+    ajustes.addEventListener("keydown", (e) => { if (e.key === "Escape" && ajustes.classList.contains("aberto")) fecharPainel(true); });
+    shell.addEventListener("click", (e) => { if (ajustes.classList.contains("aberto") && !barra.contains(e.target)) fecharPainel(false); });
 
-  // ---------------- fonte recebida ----------------
-  verFonte.addEventListener("click", () => {
-    const mostrar = bruto.hidden;
-    bruto.hidden = !mostrar;
-    pagina.hidden = mostrar;
-    verFonte.textContent = mostrar ? "Ver leitura" : "Ver fonte";
-    verFonte.setAttribute("aria-pressed", String(mostrar));
-    anunciar(mostrar ? "Mostrando o Markdown recebido." : "Mostrando a leitura.");
-  });
-  fechar.addEventListener("click", aoFechar);
-  corrigir.addEventListener("click", aoCorrigir);
-  restaurar.addEventListener("click", aoRestaurar);
+    verFonte.addEventListener("click", () => {
+      const mostrar = bruto.hidden;
+      bruto.hidden = !mostrar;
+      pagina.hidden = mostrar;
+      verFonte.textContent = mostrar ? uiText("Ver leitura") : uiText("Ver fonte");
+      verFonte.setAttribute("aria-pressed", String(mostrar));
+      anunciar(mostrar ? uiText("Mostrando o Markdown recebido.") : uiText("Mostrando a leitura."));
+    });
+    fechar.addEventListener("click", aoFechar);
+    corrigir.addEventListener("click", aoCorrigir);
+    restaurar.addEventListener("click", aoRestaurar);
+  }
 
-  // Texto primeiro; realce e figuras quando chegam perto da vista.
+  smRealcarCodigo(doc);
+  // As figuras só são desenhadas ao se aproximarem da área visível.
   setTimeout(() => {
-    aplicarRealce();
     const visiveis = new IntersectionObserver((es) => {
       for (const e of es) if (e.isIntersecting) { visiveis.unobserve(e.target); e.target._desenhar?.(); }
     }, { root: raiz, rootMargin: "600px 0px" });
@@ -1149,10 +1360,14 @@ function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, prefere
   }, 0);
 
   return {
-    fechar,
+    fechar: nativeControls ? fechar.querySelector("input") : fechar,
     estado,
-    soltarAncora: () => soltarAncora?.(),
+    navegarTrecho,
+    abrirTrecho,
     destruir() {
+      recursosLocais.abort();
+      for (const carga of imagensLocais.values()) carga.then((objeto) => URL.revokeObjectURL(objeto), () => {});
+      imagensLocais.clear();
       soltarAncora?.();
       reduzSO.removeEventListener("change", aoMudarMovimento);
       escuroSO.removeEventListener("change", aoMudarTema);

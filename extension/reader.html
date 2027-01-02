@@ -1,1 +1,88 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Safari Markdown — arquivo ou colagem</title><link rel="stylesheet" href="reader-core.css"><link rel="stylesheet" href="app.css"><body><main><header><h1>Safari Markdown</h1><p>Arquivo ou colagem · processamento local Rust + Wasm</p></header><section id="entry"><label for="file">Escolher arquivo Markdown (até 1 MiB)</label><input id="file" type="file" accept=".md,.markdown,.txt,text/plain,text/markdown"><label for="source">Ou cole Markdown</label><textarea id="source" rows="10" placeholder="# Seu documento"></textarea><button id="render">Ler Markdown</button></section><nav><button id="edit">Arquivo / colagem</button><button id="original">Ver fonte recebida</button><button id="repair">Corrigir interpretação</button><button id="restore">Restaurar fonte</button><a id="download" hidden>Baixar bytes originais</a><label for="theme">Tema</label><select id="theme"><option value="sistema">Sistema</option><option value="claro">Claro</option><option value="escuro">Escuro</option></select></nav><p id="status" role="status">Ensaio privado · recursos externos bloqueados. Nenhum dado sai do leitor.</p><article class="sm-doc" id="document"></article><pre id="raw" hidden></pre></main><script type="module" src="reader.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Safari Markdown</title>
+  <link rel="stylesheet" href="reader-core.css">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="vault.css">
+  <link rel="stylesheet" href="vault-map.css">
+</head>
+<body>
+  <main>
+    <section id="entry" hidden>
+      <h1>Safari Markdown</h1>
+      <label for="file" data-i18n="fileEntry">Choose Markdown file (up to 1 MiB)</label>
+      <input id="file" type="file" accept=".md,.markdown,.txt,text/plain,text/markdown">
+      <label for="source" data-i18n="pasteMarkdown">Or paste Markdown</label>
+      <textarea id="source" rows="8" placeholder="# Your document" data-i18n-placeholder="sourcePlaceholder"></textarea>
+      <button id="render" type="button" data-i18n="renderMarkdown">Read Markdown</button>
+      <button id="resume" type="button" data-i18n="resumeReading" hidden>Resume reading</button>
+    </section>
+    <section id="vault" class="vault" hidden aria-labelledby="vault-title">
+      <header class="vault-header">
+        <div>
+          <h1 id="vault-title" data-i18n="vaultTitle">Vault</h1>
+          <p id="vault-count" hidden></p>
+        </div>
+        <label class="vault-picker" id="vault-local-picker">
+          <span data-i18n="vaultLoad">Load vault</span>
+          <input id="vault-folder" type="file" webkitdirectory aria-label="Load local vault" data-i18n-aria-label="vaultLoadLocal">
+        </label>
+      </header>
+      <div id="vault-loading" class="vault-loading" hidden>
+        <div class="vault-loading__activity">
+          <span class="vault-loading__spinner" aria-hidden="true"></span>
+          <p id="vault-loading-message" aria-live="polite" aria-atomic="true"></p>
+        </div>
+        <progress id="vault-loading-progress" aria-label="Note loading progress" data-i18n-aria-label="vaultLoadProgress"></progress>
+      </div>
+      <form id="vault-remote-form" class="vault-remote-form" hidden>
+        <label for="vault-remote-url" data-i18n="vaultRemoteUrlLabel">HTTPS address of a vault, index, or GitHub repository</label>
+        <div>
+          <input id="vault-remote-url" type="url" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="2048" required>
+          <button type="submit" data-i18n="vaultLoadRemote">Load remote vault</button>
+        </div>
+      </form>
+      <div id="vault-tools" class="vault-tools" hidden>
+        <div class="vault-switch" role="group" aria-label="Vault view" data-i18n-aria-label="vaultViewLabel">
+          <button id="vault-list-button" type="button" aria-pressed="true" aria-controls="vault-list" data-i18n="vaultList">List</button>
+          <button id="vault-map-button" type="button" aria-pressed="false" aria-controls="vault-map-view" data-i18n="vaultMap">Map</button>
+        </div>
+        <input id="vault-search" type="search" placeholder="Search notes" aria-label="Search notes" data-i18n-placeholder="vaultSearch" data-i18n-aria-label="vaultSearch">
+      </div>
+      <p id="vault-status" role="status" aria-live="polite"></p>
+      <section id="vault-remote-consent" class="vault-remote-consent" aria-labelledby="vault-remote-consent-title" hidden>
+        <h2 id="vault-remote-consent-title" data-i18n="vaultBuildMap">Build the map</h2>
+        <p id="vault-remote-consent-note"></p>
+        <button id="vault-remote-load-map" class="vault-primary" type="button" data-i18n="vaultReadAndBuild">Read notes and build map</button>
+        <button id="vault-remote-cancel-map" type="button" data-i18n="vaultCancel">Cancel</button>
+      </section>
+      <ul id="vault-list" class="vault-list" aria-label="Vault notes" data-i18n-aria-label="vaultNotesLabel" hidden></ul>
+      <div id="vault-map-view" class="vault-map-view" hidden>
+        <div class="vault-graph-frame">
+          <div id="vault-graph" class="vault-graph"></div>
+          <div id="vault-projection" class="vault-switch vault-switch--projection" role="group" aria-label="Map projection" data-i18n-aria-label="vaultProjectionLabel" hidden>
+            <button id="vault-projection-2d" type="button" aria-pressed="true" aria-controls="vault-graph">2D</button>
+            <button id="vault-projection-3d" type="button" aria-pressed="false" aria-controls="vault-graph">3D</button>
+          </div>
+        </div>
+        <aside id="vault-panel" class="vault-panel" aria-labelledby="vault-selected" inert>
+          <div class="vault-panel-inner">
+            <header>
+              <h2 id="vault-selected"></h2>
+              <button id="vault-panel-close" class="vault-close" type="button" aria-label="Close connections" data-i18n-aria-label="vaultCloseConnections">×</button>
+            </header>
+            <p id="vault-selected-path"></p>
+            <button id="vault-open-note" class="vault-primary" type="button" data-i18n="vaultOpenNote">Open note</button>
+            <div id="vault-connections"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+  <script type="module" src="reader.js"></script>
+</body>
+</html>
