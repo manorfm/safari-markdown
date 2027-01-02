@@ -52,6 +52,29 @@
         </div>
         <input id="vault-search" type="search" placeholder="Search notes" aria-label="Search notes" data-i18n-placeholder="vaultSearch" data-i18n-aria-label="vaultSearch">
       </div>
+      <details id="vault-organize" class="vault-organize" hidden>
+        <summary data-i18n="vaultOrganize">Search and organize</summary>
+        <div class="vault-options">
+          <label><input id="vault-content-search" type="checkbox"> <span data-i18n="vaultSearchContent">Search note content</span></label>
+          <div class="vault-facet"><label for="vault-facet-tags" data-i18n="vaultTags">Tag</label> <select id="vault-facet-tags"></select></div>
+          <div class="vault-facet"><label for="vault-facet-type" data-i18n="vaultType">Type</label> <select id="vault-facet-type"></select></div>
+          <div class="vault-facet"><label for="vault-facet-status" data-i18n="vaultState">Status</label> <select id="vault-facet-status"></select></div>
+          <button id="vault-review" type="button" data-i18n="vaultReview">Review links</button>
+        </div>
+      </details>
+      <div id="vault-remote-content" class="vault-remote-consent" hidden>
+        <p data-i18n="vaultRemoteContentExplanation">Search, collections and link review can use a copy of remote notes held in this tab.</p>
+        <button id="vault-read-content" class="vault-primary" type="button" data-i18n="vaultReadContent">Read remote notes</button>
+        <button id="vault-cancel-content" type="button" data-i18n="vaultCancel" hidden>Cancel</button>
+        <p id="vault-content-progress" role="status"></p>
+      </div>
+      <section id="vault-review-panel" class="vault-remote-consent" hidden>
+        <h2 data-i18n="vaultReview">Review links</h2>
+        <button id="vault-close-review" type="button" data-i18n="vaultCloseReview">Close review</button>
+        <p id="vault-review-status" role="status"></p>
+        <div id="vault-review-results"></div>
+      </section>
+      <button id="vault-clear-neighborhood" type="button" data-i18n="vaultClearNeighborhood" hidden>Show entire vault</button>
       <p id="vault-status" role="status" aria-live="polite"></p>
       <section id="vault-remote-consent" class="vault-remote-consent" aria-labelledby="vault-remote-consent-title" hidden>
         <h2 id="vault-remote-consent-title" data-i18n="vaultBuildMap">Build the map</h2>

@@ -256,7 +256,7 @@ function smControlesLeitura(raiz, movimento) {
 
 // Monta a leitura completa dentro de `raiz` (o elemento hospedeiro) e `sombra` (seu ShadowRoot).
 // Devolve o que o content script precisa para navegação e foco.
-export function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, preferencias, baseURL = location.href, nativeControls = false, aoFechar, aoCorrigir, aoRestaurar, aoPreferir, arquivo, imagemLocal, tituloDocumento }) {
+export function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, preferencias, baseURL = location.href, nativeControls = false, aoFechar, aoCorrigir, aoRestaurar, aoPreferir, arquivo, imagemLocal, tituloDocumento, painelVault }) {
   const obterImagemComoBlob = !baseURL || location.protocol.endsWith("-extension:");
   const reduzSO = matchMedia("(prefers-reduced-motion: reduce)");
   const escuroSO = matchMedia("(prefers-color-scheme: dark)");
@@ -362,6 +362,7 @@ export function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, 
   const doc = smEl("article", { class: "sm-doc" });
   const sumario = smEl("nav", { class: "sumario", "aria-label": uiText("Neste documento"), hidden: true });
   const main = smEl("main", { tabindex: "-1" }, doc);
+  if (painelVault) main.prepend(painelVault);
   const pagina = smEl("div", { class: "pagina" }, sumario, main);
   const bruto = smEl("pre", { class: "sm-fonte sm-fonte--doc", tabindex: "0", "aria-label": uiText("Markdown recebido"), hidden: !nativeControls });
   bruto.textContent = original;
@@ -391,17 +392,27 @@ export function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, 
   sombra.append(shell);
   smFontes();
 
-  function abrirTrecho(hash) {
+  function abrirTrecho(hash, busca = "") {
     if (!raiz.isConnected || raiz.hidden) return;
     soltarAncora?.();
-    if (!hash) {
-      raiz.scrollTop = 0;
-      return;
+    let titulo;
+    try { titulo = hash && sombra.getElementById(decodeURIComponent(hash.slice(1))); }
+    catch {} // Um fragmento inválido não interrompe a leitura.
+    if (busca) {
+      const normalizar = (texto) => texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ");
+      const termo = normalizar(busca);
+      let noTrecho = !titulo;
+      for (const bloco of doc.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,pre,td,dt,dd")) {
+        if (bloco === titulo) noTrecho = true;
+        else if (noTrecho && titulo && /^H[1-6]$/.test(bloco.tagName)) break;
+        if (noTrecho && normalizar(bloco.textContent).includes(termo)) {
+          bloco.scrollIntoView({ block: "center" });
+          return;
+        }
+      }
     }
-    try {
-      const id = decodeURIComponent(hash.slice(1));
-      sombra.getElementById(id)?.scrollIntoView({ block: "start" });
-    } catch {} // Um fragmento inválido não interrompe a leitura.
+    if (titulo) titulo.scrollIntoView({ block: "start" });
+    else if (!hash) raiz.scrollTop = 0;
   }
   const navegarTrecho = () => abrirTrecho(location.hash);
   shell.addEventListener("click", (event) => {

@@ -265,3 +265,44 @@
     transition: height 240ms var(--vault-ease);
   }
 }
+
+.vault-organize {
+  margin-block: 0 1rem;
+}
+
+.vault-organize summary {
+  cursor: pointer;
+}
+
+.vault-options {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.7rem 1rem;
+  padding-block-start: 0.75rem;
+}
+
+.vault-options label, .vault-facet {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+}
+
+.vault-options select {
+  max-width: 14rem;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+}
+
+#vault-review-results ul {
+  padding-inline-start: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+#vault-review-results li + li { margin-top: 0.45rem; }
+.vault-list mark {
+  color: inherit;
+  background: color-mix(in srgb, #e9a43e 36%, transparent);
+}

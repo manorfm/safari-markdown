@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Safari Markdown</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="capture-page">
+  <main class="capture-card">
+    <h1 data-capture="review">Review capture</h1>
+    <p id="capture-status" role="status"></p>
+    <section id="capture-review" hidden>
+      <label for="capture-comment" data-capture="comment">Comment</label>
+      <textarea id="capture-comment" rows="3"></textarea>
+      <label for="capture-preview" data-capture="preview">Markdown preview</label>
+      <textarea id="capture-preview" rows="12" readonly spellcheck="false"></textarea>
+      <div class="capture-actions">
+        <button id="capture-download" type="button" data-capture="download">Download .md</button>
+        <button id="capture-share" type="button" data-capture="share" hidden>Share .md</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="capture.js"></script>
+</body>
+</html>

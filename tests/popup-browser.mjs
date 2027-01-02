@@ -39,7 +39,7 @@ try {
     }}};
   });
   await page.goto(`chrome-extension://${id}/popup.html`);
-  await expect(page.locator('#version')).toHaveText('0.3.12');
+  await expect(page.locator('#version')).toHaveText('0.3.13');
   await page.setViewportSize({width:80,height:500});
   await expect(page.locator('body.popup')).toHaveCSS('width','400px');
   await page.setViewportSize({width:400,height:900});

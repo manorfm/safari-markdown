@@ -3,7 +3,10 @@ import { localizeDocument, t } from './i18n.js';
 import { bindLocalDiagnostic } from './diagnostics/local/popup.mjs';
 import { MAX_BYTES } from './wasm.js';
 import { folderEntry, folderName, offerFolderImport } from './vault-handoff.js';
+import { bindCapture } from './capture-popup.js';
+import { localizeCapture } from './locale-capture.js';
 localizeDocument();
+localizeCapture();
 const api = globalThis.browser || globalThis.chrome;
 document.getElementById('version').textContent = api.runtime.getManifest().version;
 bindLocalDiagnostic({
@@ -75,6 +78,9 @@ folderPicker.onchange = async () => {
 };
 document.getElementById('open-remote-vault').onclick = () =>
   openVault('#vault-remote', t('remoteOpenFailed'));
+
+bindCapture(api);
+
 picker.onchange = async () => {
   const file = picker.files[0];
   if (!file) return;

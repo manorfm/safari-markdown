@@ -157,6 +157,29 @@ try {
   await expect(panel.getByRole("heading", { name: "Para onde aponta (0)" })).toBeVisible();
   await expect(panel.getByRole("heading", { name: "Quem aponta para ela (0)" })).toBeVisible();
 
+  await page.goto(extensionURL + "/reader.html#vault-remote");
+  await chooseRemote("/leitura/indice.json");
+  await page.getByRole("button", { name: "Lista", exact: true }).click();
+  await page.getByText("Busca e organização", { exact: true }).click();
+  const searchStart = requests.length;
+  await page.getByLabel("Buscar no conteúdo das notas").check();
+  await page.getByRole("searchbox").fill("Sem conexões");
+  assert.deepEqual(pathsSince(searchStart), []);
+  await page.getByRole("button", { name: "Ler notas remotas", exact: true }).click();
+  await expect(list.locator("mark")).toHaveText("Sem conexões");
+  assert.deepEqual(pathsSince(searchStart).sort(),
+    ["/leitura/Central.md", "/leitura/Guia.md", "/leitura/Solta.md"]);
+  const indexedAt = requests.length;
+  await list.getByRole("button").click();
+  await expect(reader.getByRole("heading", { name: "Solta", exact: true })).toBeVisible();
+  await reader.getByRole("button", { name: "Voltar à página" }).click();
+  await expect(reader).toHaveCount(0);
+  await page.getByRole("searchbox").clear();
+  await mapButton.click();
+  await expect(map.locator(".vault-map__node")).toHaveCount(3);
+  await expect(buildMap).toBeHidden();
+  assert.deepEqual(pathsSince(indexedAt), []);
+
   const detectionStart = requests.length;
   const directory = await context.newPage();
   await directory.goto(base + "/publica/");
@@ -168,20 +191,24 @@ try {
 
   // A popup opened as a test tab is itself active. Only tab selection is doubled
   // here, so the lookup of the already-loaded directory still uses real messaging.
-  const explorer = await context.newPage();
-  await explorer.addInitScript((tabId) => {
-    const real = globalThis.chrome;
-    globalThis.browser = {
-      runtime: real.runtime,
-      scripting: real.scripting,
-      tabs: {
-        query: async () => [await real.tabs.get(tabId)],
-        sendMessage: (...args) => real.tabs.sendMessage(...args),
-        create: (...args) => real.tabs.create(...args),
-      },
-    };
-  }, directoryTabId);
-  await explorer.goto(extensionURL + "/popup.html");
+  async function openPopupOnDirectory() {
+    const openedPopup = await context.newPage();
+    await openedPopup.addInitScript((tabId) => {
+      const real = globalThis.chrome;
+      globalThis.browser = {
+        runtime: real.runtime,
+        scripting: real.scripting,
+        tabs: {
+          query: async () => [await real.tabs.get(tabId)],
+          sendMessage: (...args) => real.tabs.sendMessage(...args),
+          create: (...args) => real.tabs.create(...args),
+        },
+      };
+    }, directoryTabId);
+    await openedPopup.goto(extensionURL + "/popup.html");
+    return openedPopup;
+  }
+  const explorer = await openPopupOnDirectory();
   const explore = explorer.locator("#explore-remote-vault");
   await expect(explore).toBeVisible();
   const prefilled = context.waitForEvent("page");
@@ -191,6 +218,31 @@ try {
   assert.deepEqual(pathsSince(detectionStart), ["/publica/"]);
   await offered.locator("#vault-remote-form").getByRole("button", { name: "Carregar vault remoto", exact: true }).click();
   await expect(offered.locator("#vault-list").getByRole("button")).toHaveCount(1);
+  assert.deepEqual(pathsSince(detectionStart), ["/publica/", "/publica/"]);
+
+  await directory.evaluate(() => {
+    const selection = getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector("h1"));
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  const capturePopup = await openPopupOnDirectory();
+  await capturePopup.getByText("Mais opções", { exact: true }).click();
+  const capturing = context.waitForEvent("page");
+  await capturePopup.getByRole("button", { name: "Capturar seleção", exact: true }).click();
+  const captured = await capturing;
+  await expect(captured.getByRole("heading", { name: "Revisar captura" })).toBeVisible();
+  await captured.getByLabel("Comentário", { exact: true }).fill("Uma observação para o vault.");
+  const capturedText = await captured.getByLabel("Prévia do Markdown").inputValue();
+  assert.ok(capturedText.split("\n").includes(String.raw`> Index of \/publica\/`));
+  assert.ok(capturedText.includes(base + "/publica/"));
+  assert.ok(capturedText.includes("Uma observação para o vault."));
+  const downloading = captured.waitForEvent("download");
+  await captured.getByRole("button", { name: "Baixar .md" }).click();
+  const download = await downloading;
+  assert.match(download.suggestedFilename(), /Index-of-publica\.md$/);
+  assert.equal(await readFile(await download.path(), "utf8"), capturedText);
   assert.deepEqual(pathsSince(detectionStart), ["/publica/", "/publica/"]);
 
   assert.deepEqual(errors, []);

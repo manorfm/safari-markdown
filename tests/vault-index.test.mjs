@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createVaultIndex, createVaultIndexAsync, rewriteWikiLinks } from "../extension/vault-index.js";
+import { createVaultIndex, createVaultIndexAsync, rewriteWikiLinks, vaultBacklink, vaultFacetKey } from "../extension/vault-index.js";
 
 const note = (path, text = "") => ({ path, text });
 
@@ -104,4 +104,78 @@ test("O índice deferido abre links antes do mapa e pode refazer uma indexação
   assert.deepEqual(index.notes, full.notes);
   assert.deepEqual(index.outgoing, full.outgoing);
   assert.deepEqual(index.incoming, full.incoming);
+});
+
+test("Lê facetas YAML do nível superior e conta cada tag uma vez por nota", () => {
+  const index = createVaultIndex([
+    note("a.md", `---
+tags: [Safari, 'A, B', "#Documentação", safari] # comentário
+type: guia
+status: "Em revisão"
+---
+Texto`),
+    note("b.md", `---
+tags:
+  - SAFARI
+  - "docs/web"
+outro:
+  status: oculto
+  type: segredo
+type: Guia
+...`),
+    note("c.md", "Texto comum\n\nstatus: oculto"),
+  ], { deferLinks: true });
+  assert.deepEqual(index.byPath.get("a.md").metadata, {
+    tags: ["Safari", "A, B", "Documentação"], type: "guia", status: "Em revisão",
+  });
+  assert.equal(index.byPath.get("b.md").metadata.status, "");
+  assert.deepEqual(index.facets.tags.find(({ value }) => vaultFacetKey(value) === "safari"), { value: "Safari", count: 2 });
+  assert.deepEqual(index.facets.type, [{ value: "guia", count: 2 }]);
+  assert.deepEqual(index.facets.status, [{ value: "Em revisão", count: 1 }]);
+  assert.equal(index.linksReady, false);
+});
+
+test("Revisa destinos de nota, mantém links resolvidos e filtra menções de alta confiança", async () => {
+  const source = `---
+title: Origem
+tags: [Referência Lunar]
+---
+[[Duplicada]] [[Esquecida|Abrir]] [Outra](ausente.md) [Outra](ausente.md)
+[externa](https://example.test/externa.md) [página](rota) [imagem](ui.png) [fora](../externa.md)
+[lista útil](Lista.md) Lista de Recados está ligada.
+Referência Lunar serve como base. "Referência Lunar" novamente.
+referência lunar sem caixa inicial. Manual Operacional duplicado.
+` + "`Instrução Técnica` [Instrução Técnica](https://example.test/) ![[Instrução Técnica]]\n" +
+    "<!-- Instrução Técnica -->\n~~~text\nInstrução Técnica\n~~~";
+  const index = await createVaultIndexAsync([
+    note("Origem.md", source),
+    note("a/Duplicada.md"),
+    note("b/Duplicada.markdown"),
+    note("Referência Lunar.md"),
+    note("Instrução Técnica.md"),
+    note("Lista.md", "# Lista de Recados"),
+    note("outro/manual.md", "# Manual Operacional"),
+    note("manual.md", "# Manual Operacional"),
+  ], { deferLinks: true });
+  assert.equal(index.review, null);
+  const controller = new AbortController();
+  controller.abort();
+  assert.equal(await index.buildReview({ signal: controller.signal }), null);
+  assert.equal(index.linksReady, false);
+  const review = await index.buildReview();
+  assert.equal(await index.buildReview(), review);
+  assert.deepEqual([...index.outgoing.get("Origem.md")], ["Lista.md"]);
+  assert.deepEqual(review.unresolved, [
+    { source: "Origem.md", target: "Duplicada", label: "Duplicada", kind: "ambiguous",
+      offset: source.indexOf("[[Duplicada]]"), candidates: ["a/Duplicada.md", "b/Duplicada.markdown"] },
+    { source: "Origem.md", target: "Esquecida", label: "Abrir", kind: "missing",
+      offset: source.indexOf("[[Esquecida"), candidates: [] },
+    { source: "Origem.md", target: "ausente.md", label: "Outra", kind: "missing",
+      offset: source.indexOf("[Outra]"), candidates: [] },
+  ]);
+  assert.deepEqual(review.mentions, [{ source: "Origem.md", target: "Referência Lunar.md", text: "Referência Lunar" }]);
+  const ref = vaultBacklink(source, (target) => target === "Lista.md");
+  assert.equal(ref.offset, source.indexOf("[lista útil]"));
+  assert.match(ref.text, /Lista de Recados está ligada/);
+  assert.equal(vaultBacklink("```md\n[[falso]]\n```", () => true), null);
 });

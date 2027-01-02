@@ -26,7 +26,7 @@ test('popup único separa tentativa de leitura e diagnóstico por clique', async
 test('manifesto tem identidade única e não promete todos os protocolos', async () => {
   const manifest = JSON.parse(await text('manifest.json'));
   assert.equal(manifest.name, 'Safari Markdown');
-  assert.equal(manifest.version, '0.3.12');
+  assert.equal(manifest.version, '0.3.13');
   assert.deepEqual(manifest.permissions, ['activeTab', 'scripting']);
   assert.equal(manifest.commands._execute_action.suggested_key.default, 'Alt+M');
   assert.doesNotMatch(manifest.description, /qualquer endereço/);

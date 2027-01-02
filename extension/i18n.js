@@ -1,6 +1,7 @@
 import { vaultMessages } from "./locale-vault.js";
 import { uiMessages } from "./locale-ui.js";
 import { transferMessages } from "./locale-transfer.js";
+import { secondBrainMessages } from "./locale-second-brain.js";
 import { readerEnglish } from "./locale-reader.js";
 
 const extension = globalThis.browser || globalThis.chrome;
@@ -9,7 +10,7 @@ export function interfaceLanguage(preferred) {
 }
 
 export const language = interfaceLanguage(globalThis.navigator?.language || extension?.i18n?.getUILanguage?.());
-const messages = { ...uiMessages[language], ...vaultMessages[language], ...transferMessages[language] };
+const messages = { ...uiMessages[language], ...vaultMessages[language], ...transferMessages[language], ...secondBrainMessages[language] };
 
 function format(message, values) {
   return message.replace(/\$(\d+)/g, (token, index) => values[Number(index) - 1] ?? token);

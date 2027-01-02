@@ -1,3 +1,7 @@
+import { normalizeVaultMetadata, readVaultMetadata, vaultFacetKey } from "./vault-metadata.js";
+
+export { vaultFacetKey };
+
 // Extração de vínculos e resolução restritas aos arquivos da pasta escolhida.
 const NOTE_EXTENSION = /\.(?:md|markdown|mdown|mkd)$/i;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
@@ -47,7 +51,7 @@ function frontMatter(text) {
   const yaml = rest.slice(0, closing.index);
   if (!/^[\p{L}_][\p{L}\p{N}_-]*[ \t]*:(?:[ \t]|\r?$)/mu.test(yaml)) return { end: 0, title: "" };
   const title = /^title:[ \t]+(.+?)\s*$/m.exec(yaml)?.[1] || "";
-  return { end: opening[0].length + closing.index + closing[0].length, title: title.replace(/^(["'])(.*)\1$/, "$2") };
+  return { end: opening[0].length + closing.index + closing[0].length, title: title.replace(/^(["'])(.*)\1$/, "$2"), yaml };
 }
 
 function proseOnly(text, start) {
@@ -116,8 +120,8 @@ function referenceDefinitions(source, references) {
   });
 }
 
-function markdownLinks(text, visit, { wikiOnly = false } = {}) {
-  if (!text.includes(wikiOnly ? "[[" : "[")) return;
+function markdownLinks(text, visit, { wikiOnly = false, redact } = {}) {
+  if (!redact && !text.includes(wikiOnly ? "[[" : "[")) return;
   const references = new Map();
   const prose = proseOnly(text, frontMatter(text).end);
   const source = prose.includes("]:") ? referenceDefinitions(prose, references) : prose;
@@ -157,6 +161,7 @@ function markdownLinks(text, visit, { wikiOnly = false } = {}) {
     const code = ticks.get(i);
     if (code) {
       linkTokens.lastIndex = (code.close ?? i) + code.length;
+      if (code.close !== undefined) redact?.(i, linkTokens.lastIndex);
       continue;
     }
     const image = source[i] === "!" && source[i + 1] === "[";
@@ -169,6 +174,7 @@ function markdownLinks(text, visit, { wikiOnly = false } = {}) {
       const target = raw.trim();
       const end = start + wiki[0].length;
       if (!image && target) visit(target, (alias.join("|") || target).trim(), true, i, end);
+      redact?.(i, end);
       linkTokens.lastIndex = end;
       continue;
     }
@@ -195,8 +201,13 @@ function markdownLinks(text, visit, { wikiOnly = false } = {}) {
     if (destination !== undefined) {
       if (!image && !wikiOnly) visit(destination, label.value, false, i, end);
       linkTokens.lastIndex = end;
-    } else if (image) linkTokens.lastIndex = end;
+      redact?.(i, end);
+    } else if (image) {
+      linkTokens.lastIndex = end;
+      redact?.(i, end);
+    }
   }
+  if (redact) return source;
 }
 
 export function rewriteWikiLinks(text, replace) {
@@ -216,9 +227,8 @@ const underlinedH1 = /^ {0,3}(\S[^\r\n]*)\r?\n {0,3}=+[ \t]*\r?$/m;
 const immediateH1 = / {0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/y;
 const pathOrder = new Intl.Collator();
 
-function noteTitle(path, text) {
+function noteTitle(path, text, metadata) {
   if (text) {
-    const metadata = frontMatter(text);
     immediateH1.lastIndex = metadata.end;
     const first = immediateH1.exec(text);
     if (first && !first[0].includes("<!--")) return first[1];
@@ -230,19 +240,103 @@ function noteTitle(path, text) {
   return path.slice(path.lastIndexOf("/") + 1).replace(NOTE_EXTENSION, "");
 }
 
+function* collectMentions(notes, outgoing) {
+  const names = new Map();
+  const lengths = new Set();
+  const mentions = [];
+  for (const { path, title } of notes) {
+    const phrase = title.normalize("NFC").trim().replace(/\s+/g, " ");
+    const terms = phrase.split(" ");
+    // Nomes de uma palavra e títulos com marcação tendem a produzir falsos positivos.
+    if (terms.length >= 2 && terms.length <= 8 && /^[\p{L}\p{N}][\p{L}\p{N} -]{4,118}[\p{L}\p{N}]$/u.test(phrase)) {
+      const key = vaultFacetKey(phrase);
+      names.set(key, names.has(key) ? null : { path, phrase });
+      lengths.add(terms.length);
+    }
+    yield;
+  }
+  if (!names.size) return mentions;
+  for (const note of notes) {
+    if (note.text) {
+      const spans = [];
+      const source = markdownLinks(note.text, () => {}, { redact: (from, to) => spans.push([from, to]) });
+      const sections = [];
+      let start = 0;
+      for (const [from, to] of spans) {
+        sections.push(source.slice(start, from));
+        start = to;
+      }
+      sections.push(source.slice(start));
+      const seen = new Set(outgoing.get(note.path));
+      seen.add(note.path);
+      for (const section of sections) {
+        const prose = section.normalize("NFC")
+          .replace(/<[^>\r\n]*>|(?:https?:\/\/|www\.)\S+/gi, " ");
+        const recent = [];
+        for (const term of prose.matchAll(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu)) {
+          recent.push(term.index);
+          if (recent.length > 8) recent.shift();
+          const end = term.index + term[0].length;
+          if (/^[_/]|^\.[\p{L}\p{N}]/u.test(prose.slice(end, end + 2))) continue;
+          for (const length of lengths) {
+            const from = recent.at(-length);
+            if (from === undefined || /[\p{L}\p{N}_#@/.-]$/u.test(prose.slice(Math.max(0, from - 2), from))) continue;
+            const text = prose.slice(from, end).replace(/[ \t]+/g, " ");
+            const candidate = names.get(vaultFacetKey(text));
+            if (candidate?.phrase !== text || seen.has(candidate.path)) continue;
+            seen.add(candidate.path);
+            mentions.push({ source: note.path, target: candidate.path, text });
+          }
+        }
+      }
+    }
+    yield;
+  }
+  return mentions;
+}
+
+export function vaultBacklink(text, matches) {
+  let result = null;
+  markdownLinks(text, (target, _label, wiki, from, to) => {
+    if (result || !matches(target, wiki)) return;
+    const start = text.lastIndexOf("\n", from - 1) + 1;
+    const end = text.indexOf("\n", to);
+    const center = Math.max(start, from - 60);
+    const limit = Math.min(end === -1 ? text.length : end, center + 200);
+    const excerpt = text.slice(center, limit).trim().replace(/\s+/g, " ");
+    result = { offset: from, text: (center > start ? "…" : "") + excerpt + (limit < (end === -1 ? text.length : end) ? "…" : "") };
+  });
+  return result;
+}
+
 function* buildVaultIndex(input, { resolveTarget, deferLinks = false } = {}) {
   const byPath = new Map(), linkHints = new Map(), directories = new Map();
   const byStem = new Map(), byFoldedPath = new Map(), byFoldedStem = new Map();
   const byBasename = new Map(), byFilename = new Map();
   function remember(map, key, path) {
-    map.set(key, map.has(key) ? null : path);
+    const current = map.get(key);
+    if (Array.isArray(current)) current.push(path);
+    else map.set(key, current ? [current, path] : path);
   }
   const folded = (value) => value.normalize("NFC").toLowerCase();
   const extless = (value) => value.replace(NOTE_EXTENSION, "");
-  for (const { path, text, title, links } of input) {
+  const facetsByKey = { tags: new Map(), type: new Map(), status: new Map() };
+  for (const { path, text, title, links, metadata: declared } of input) {
     const clean = normalizedPath(path);
     if (path !== clean || !isVaultNote(clean) || byPath.has(clean)) continue;
-    byPath.set(clean, { path: clean, title: title || noteTitle(clean, text), text });
+    const header = frontMatter(text ?? "");
+    const metadata = header.yaml === undefined ? normalizeVaultMetadata(declared) : readVaultMetadata(header.yaml);
+    for (const field of Object.keys(facetsByKey)) {
+      const values = field === "tags" ? metadata.tags : [metadata[field]];
+      for (const value of values) {
+        if (!value) continue;
+        const key = vaultFacetKey(value);
+        const facet = facetsByKey[field].get(key);
+        if (facet) facet.count++;
+        else facetsByKey[field].set(key, { value, count: 1 });
+      }
+    }
+    byPath.set(clean, { path: clean, title: title || noteTitle(clean, text, header), text, metadata });
     if (links != null) linkHints.set(clean, links);
     const slash = clean.lastIndexOf("/");
     const stem = extless(clean);
@@ -259,7 +353,7 @@ function* buildVaultIndex(input, { resolveTarget, deferLinks = false } = {}) {
     if (isVaultNote(path)) return null;
     return byStem.get(path) ?? null;
   }
-  function resolve(fromPath, target, wiki = false) {
+  function resolveDetail(fromPath, target, wiki) {
     if (!byPath.has(fromPath) || typeof target !== "string") return null;
     target = resolveTarget?.(fromPath, target, wiki) ?? target;
     // Fragmentos são separados antes de decodificar, pois %23 pode fazer parte do nome.
@@ -275,13 +369,23 @@ function* buildVaultIndex(input, { resolveTarget, deferLinks = false } = {}) {
     let path = candidates(raw);
     if (wiki && !explicitPath && !href.includes("/")) {
       path = (isVaultNote(href) ? byFilename : byBasename).get(folded(href));
-    } else if (wiki && path === null) {
+    } else if (wiki && (path === null || Array.isArray(path))) {
       path = (isVaultNote(raw) ? byFoldedPath : byFoldedStem).get(folded(raw));
     }
-    return path ? { path, hash } : null;
+    if (Array.isArray(path)) return { kind: "ambiguous", candidates: path };
+    if (path) return { path, hash };
+    // Sem extensão, um link Markdown pode apontar a uma página HTML ou rota.
+    if (isVaultNote(href) || (wiki && !/\.[^/]+$/.test(href) && !href.endsWith("/"))) {
+      return { kind: "missing", candidates: [] };
+    }
+    return null;
+  }
+  function resolve(fromPath, target, wiki = false) {
+    const found = resolveDetail(fromPath, target, wiki);
+    return found?.path ? found : null;
   }
   function* collectLinks(onProgress) {
-    const outgoing = new Map(), incoming = new Map();
+    const outgoing = new Map(), incoming = new Map(), unresolved = [];
     for (const path of byPath.keys()) {
       incoming.set(path, new Set());
       outgoing.set(path, new Set());
@@ -289,11 +393,16 @@ function* buildVaultIndex(input, { resolveTarget, deferLinks = false } = {}) {
     let processed = 0;
     for (const note of byPath.values()) {
       const targets = outgoing.get(note.path);
-      const rememberLink = (target, _, wiki) => {
-        const found = resolve(note.path, target, wiki);
-        if (found && found.path !== note.path) {
+      const reported = new Set();
+      const rememberLink = (target, label, wiki, offset = null) => {
+        const found = resolveDetail(note.path, target, wiki);
+        if (found?.path && found.path !== note.path) {
           targets.add(found.path);
           incoming.get(found.path).add(note.path);
+        } else if (found?.kind && !reported.has(target)) {
+          reported.add(target);
+          unresolved.push({ source: note.path, target, label: label || target, kind: found.kind, offset,
+            candidates: [...found.candidates].sort(pathOrder.compare) });
         }
       };
       markdownLinks(note.text ?? "", rememberLink);
@@ -302,13 +411,23 @@ function* buildVaultIndex(input, { resolveTarget, deferLinks = false } = {}) {
       if (processed % 64 === 0 || processed === byPath.size) onProgress?.(processed, byPath.size);
       yield;
     }
-    return { outgoing, incoming };
+    return { outgoing, incoming, unresolved };
   }
   const notes = [...byPath.values()].sort((a, b) => pathOrder.compare(a.path, b.path));
-  const index = { notes, byPath, resolve, linksReady: !deferLinks };
-  if (!deferLinks) return { ...index, ...(yield* collectLinks()) };
-  index.outgoing = new Map();
-  index.incoming = new Map();
+  const facets = Object.fromEntries(Object.entries(facetsByKey).map(([key, values]) =>
+    [key, [...values.values()].sort((left, right) => pathOrder.compare(left.value, right.value))]));
+  const index = { notes, byPath, resolve, facets, review: null, linksReady: !deferLinks };
+  index.buildReview = async ({ signal, pause } = {}) => {
+    if (signal?.aborted) return null;
+    if (index.review) return index.review;
+    if (!index.linksReady && !await index.buildLinks({ signal, pause })) return null;
+    const mentions = await runIndexAsync(collectMentions(notes, index.outgoing), { signal, pause });
+    if (!mentions || signal?.aborted) return null;
+    index.review ??= { unresolved: index.unresolved, mentions };
+    return index.review;
+  };
+  if (!deferLinks) return Object.assign(index, yield* collectLinks());
+  Object.assign(index, { outgoing: new Map(), incoming: new Map(), unresolved: [] });
   index.buildLinks = async ({ signal, pause, onProgress } = {}) => {
     if (signal?.aborted) return false;
     if (index.linksReady) return true;
@@ -342,8 +461,8 @@ async function runIndexAsync(index, { signal, pause = () => new Promise((resolve
   return null;
 }
 
-export function createVaultIndexAsync(input, { signal, pause, deferLinks } = {}) {
-  return runIndexAsync(buildVaultIndex(input, { deferLinks }), { signal, pause });
+export function createVaultIndexAsync(input, { signal, pause, deferLinks, resolveTarget } = {}) {
+  return runIndexAsync(buildVaultIndex(input, { deferLinks, resolveTarget }), { signal, pause });
 }
 
 export function vaultLinks(text) {

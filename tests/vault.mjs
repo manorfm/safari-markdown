@@ -13,10 +13,10 @@ const dense = join(temporary, "Vault grande");
 const large = join(temporary, "Vault com milhares");
 const profile = join(temporary, "profile");
 const notes = {
-  "Central.md": "# Central\n\n[[Guia#Começo|Ler o guia]]\n",
-  "Guia.md": "# Guia\n\n## Começo\n\n[Central](Central.md)\n",
+  "Central.md": "---\ntags: [projeto]\ntype: guia\nstatus: ativo\n---\n# Central\n\n[[Guia#Começo|Ler o guia]]\n",
+  "Guia.md": "# Guia\n\n## Começo\n\nTermo exclusivo. [Central](Central.md)\n",
   "areas/Inventario.md": "# Inventário\n\n[Central](/Central.md)\n",
-  "Solta.md": "# Solta\n\nEsta nota não tem links.\n",
+  "Solta.md": "# Solta\n\nCentral é citada aqui. [[Inexistente]]\n",
   ".obsidian/ignorar.md": "# Ignorar\n",
 };
 const visibleFiles = ["Central.md", "Guia.md", "Inventario.md", "Solta.md"];
@@ -413,7 +413,7 @@ try {
   await page.keyboard.press("Tab");
   await expect(node("Arquivo 0000")).toBeFocused();
   await page.keyboard.press("ArrowRight");
-  await expect(node("Arquivo 0000")).not.toBeFocused();
+  await expect.poll(() => map.evaluate((root) => root.ownerDocument.activeElement?.getAttribute("aria-label"))).not.toBe("Arquivo 0000");
   const markerTotal = () => map.locator(".vault-map__node").count();
   await expect.poll(markerTotal).toBeLessThan(16);
   await search.fill("Arquivo 1799");
@@ -452,7 +452,7 @@ try {
   });
   const popup = await context.newPage();
   await popup.goto(new URL("popup.html#no-storage", url).href);
-  await expect(popup.locator("#version")).toHaveText("0.3.12");
+  await expect(popup.locator("#version")).toHaveText("0.3.13");
   const beforePicker = context.pages().length;
   const canceled = popup.waitForEvent("filechooser");
   await popup.getByLabel("Carregar vault", { exact: true }).click();
@@ -487,6 +487,51 @@ try {
   await fallbackTab.locator("#vault-folder").setInputFiles(replacement);
   await expect(fallbackTab.getByRole("heading", { name: "Outra pasta" })).toBeVisible();
   await expect(fallbackTab).toHaveURL(/reader\.html#vault$/);
+
+  const workspaceFolder = join(temporary, "Segundo cérebro");
+  await mkdir(join(workspaceFolder, "areas"), { recursive: true });
+  await writeFile(join(workspaceFolder, "Central.md"), notes["Central.md"]);
+  await writeFile(join(workspaceFolder, "Guia.md"), notes["Guia.md"]);
+  await writeFile(join(workspaceFolder, "Solta.md"), notes["Solta.md"] + "\nAnálise detalhada é citada aqui.\n");
+  await writeFile(join(workspaceFolder, "areas/Inventario.md"), notes["areas/Inventario.md"]);
+  await writeFile(join(workspaceFolder, "Analise.md"), "# Análise detalhada\n");
+  const featurePage = await context.newPage();
+  featurePage.on("pageerror", (error) => errors.push(error.message));
+  await featurePage.goto(url);
+  const featureReader = featurePage.locator("safari-markdown-reader");
+  const featureList = featurePage.locator("#vault-list");
+  const featureNode = (name) => featurePage.locator("#vault-graph").getByRole("button", { name, exact: true });
+  await featurePage.waitForFunction(() => document.getElementById("vault-folder")?.onchange);
+  await featurePage.locator("#vault-folder").setInputFiles(workspaceFolder);
+  await expect(featurePage.getByRole("heading", { name: "Segundo cérebro" })).toBeVisible();
+  await featurePage.getByRole("button", { name: "Lista", exact: true }).click();
+  await featurePage.getByText("Busca e organização").click();
+  await featurePage.getByLabel("Tag", { exact: true }).selectOption("projeto");
+  await expect(featureList.getByRole("button")).toHaveCount(1);
+  await expect(featureList.locator("strong")).toHaveText("Central");
+  await featurePage.getByLabel("Tag", { exact: true }).selectOption("");
+  await featurePage.getByLabel("Buscar no conteúdo das notas").check();
+  await featurePage.getByRole("searchbox").fill("TERMO EXCLUSIVO");
+  await expect(featureList.locator("mark")).toHaveText("Termo exclusivo");
+  await expect(featureList.getByRole("button")).toHaveAttribute("data-hash", "#come%C3%A7o");
+  await featureList.getByRole("button").click();
+  await expect(featureReader.getByRole("heading", { name: "Começo" })).toBeVisible();
+  await featureReader.getByText("Conexões desta nota", { exact: true }).click();
+  await featureReader.getByRole("link", { name: "Central", exact: true }).last().click();
+  await expect(featureReader.getByRole("heading", { name: "Central", exact: true })).toBeVisible();
+  await featureReader.getByText("Conexões desta nota", { exact: true }).click();
+  await expect(featureReader.locator(".sm-vault-links")).toContainText("Termo exclusivo");
+  await featureReader.getByRole("button", { name: "Mapa ao redor desta nota" }).click();
+  await expect(featureReader).toHaveCount(0);
+  await expect(featureNode("Solta")).toBeHidden();
+  await expect(featureNode("Central")).toHaveAttribute("aria-pressed", "true");
+  await featurePage.getByRole("button", { name: "Mostrar o vault inteiro" }).click();
+  await expect(featureNode("Solta")).toBeVisible();
+  await featurePage.getByRole("button", { name: "Revisar links" }).click();
+  await featurePage.getByText("Links quebrados (1)").click();
+  await expect(featurePage.locator("#vault-review-results")).toContainText("Inexistente");
+  await featurePage.getByText("Menções sem link (1)").click();
+  await expect(featurePage.locator("#vault-review-results")).toContainText("Análise detalhada");
 
   assert.deepEqual(errors, []);
   assert.deepEqual(requests, []);

@@ -120,3 +120,16 @@ button { font: inherit; }
 .lista-externos li[data-estado="falhou"] .lista-externos__desc { color: var(--sm-erro); }
 /* Indisponível sem sair da ordem de foco (aria-disabled): mesma aparência de .botao:disabled. */
 .lista-externos .botao[aria-disabled="true"], .lista-externos .botao[aria-disabled="true"]:hover { cursor: default; color: var(--sm-tinta-2); border-color: var(--sm-regra); background: transparent; }
+
+.sm-vault-links {
+  margin-block: 2rem;
+  padding-block: 1rem;
+  border-block-start: 1px solid currentColor;
+  overflow-wrap: anywhere;
+}
+
+.sm-vault-links summary { cursor: pointer; font-weight: 600; }
+.sm-vault-links ul { padding-inline-start: 1.25rem; }
+.sm-vault-links li + li { margin-top: 0.5rem; }
+.sm-vault-links small { display: block; }
+.sm-vault-links button { font: inherit; }

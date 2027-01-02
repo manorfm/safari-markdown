@@ -1,6 +1,7 @@
 import { decodeBytes } from "./charset.js";
 import { t } from "./i18n.js";
 import { isVaultNote } from "./vault-index.js";
+import { normalizeVaultMetadata } from "./vault-metadata.js";
 
 const MAX_INDEX_BYTES = 1024 * 1024;
 const MAX_NOTE_BYTES = 1024 * 1024;
@@ -122,6 +123,8 @@ function remoteManifest(text) {
         location: item.path,
         title: titleText(item.title),
         ...(Object.hasOwn(item, "links") && { links: declaredLinks(item.links) }),
+        ...(item.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata) &&
+          { metadata: normalizeVaultMetadata(item.metadata) }),
       };
     }),
   };
@@ -227,6 +230,7 @@ export async function openRemoteVault(input, { signal, fetcher = globalThis.fetc
     notes.push({
       path, title: row.title || fileTitle(path),
       ...(row.links !== undefined && { links: row.links }),
+      ...(row.metadata && { metadata: row.metadata }),
     });
     byPath.set(path, url);
     if (notes.length > MAX_NOTES) throw new Error(t("vaultRemoteNoteLimit"));

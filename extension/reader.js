@@ -74,7 +74,7 @@ async function show({ text, original = text, note = "", file, vaultNote, id = ++
     const reader = smMontarLeitor({
       raiz, sombra, fragmento: safeDocument(result.html, vaultNote?.url ?? null, document, prepared?.resolve),
       original, explicacao: note, preferencias: prefs?.valor, baseURL: vaultNote?.url ?? null,
-      tituloDocumento: vaultNote?.title,
+      tituloDocumento: vaultNote?.title, painelVault: vaultNote?.panel,
       arquivo: file, imagemLocal: vaultNote?.image,
       aoFechar: () => {
         if (vaultNote) vaultNote.back();
@@ -104,7 +104,7 @@ async function show({ text, original = text, note = "", file, vaultNote, id = ++
     showReading();
     if (vaultNote) {
       void animateReading(raiz);
-      requestAnimationFrame(() => reader.abrirTrecho(vaultNote.hash));
+      requestAnimationFrame(() => reader.abrirTrecho(vaultNote.hash, vaultNote.query));
     } else requestAnimationFrame(reader.navegarTrecho);
     return true;
   } catch (error) {

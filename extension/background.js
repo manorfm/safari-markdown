@@ -1,6 +1,7 @@
 import { loadMarkdown, MAX_BYTES } from "./wasm.js";
 import { realcar } from "./vendor/realce.js";
 import { folderImportId, offerFolderImport, receiveFolderImport } from "./vault-handoff.js";
+import { validateCapture } from "./capture-format.js";
 const api = globalThis.browser || globalThis.chrome;
 let renderer;
 const texto = (arquivo) =>
@@ -23,6 +24,15 @@ const BIBLIOTECAS = {
 let preferencias = null;
 const localFiles = new Map();
 const readerURL = api.runtime.getURL("reader.html");
+const captures = new Map();
+const captureURL = api.runtime.getURL("capture.html");
+function takeCapture(id) {
+  const entry = captures.get(id);
+  if (!entry) return null;
+  clearTimeout(entry.expiry);
+  captures.delete(id);
+  return entry.value;
+}
 function takeLocalFile(id) {
   const file = localFiles.get(id);
   if (!file) return null;
@@ -60,6 +70,25 @@ async function carregarFaces() {
   return lista;
 }
 const tarefas = {
+  async "open-capture"(message, sender) {
+    if (sender.url?.split("#")[0] !== api.runtime.getURL("popup.html")) return { ok: false };
+    const value = validateCapture(message.capture);
+    if (!value) return { ok: false };
+    if (captures.size >= 8) takeCapture(captures.keys().next().value);
+    const id = crypto.randomUUID();
+    captures.set(id, { value, expiry: setTimeout(() => captures.delete(id), 60_000) });
+    try {
+      await api.tabs.create({ url: captureURL + "#" + id });
+      return { ok: true };
+    } catch {
+      takeCapture(id);
+      return { ok: false };
+    }
+  },
+  async "take-capture"(message, sender) {
+    if (sender.url?.split("#")[0] !== captureURL || typeof message.id !== "string") return null;
+    return takeCapture(message.id);
+  },
   async "stage-vault-selection"(message, sender) {
     if (sender.url?.split("#")[0] !== api.runtime.getURL("popup.html") ||
         typeof message.id !== "string" || !folderImportId.test(message.id)) return { ok: false };

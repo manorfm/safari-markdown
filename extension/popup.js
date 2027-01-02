@@ -154,7 +154,8 @@ async function command(type) {
     return;
   }
   // A verificação automática pode terminar enquanto o seletor de pastas está aberto.
-  if (document.getElementById("popup-folder")?.dataset?.picking !== "true") window.close();
+  if (document.getElementById("popup-folder")?.dataset?.picking !== "true" &&
+      document.body?.dataset?.capturing !== "true") window.close();
 }
 document.getElementById("page").onclick = () => command("read-page");
 document.getElementById("selection").onclick = () => command("read-selection");

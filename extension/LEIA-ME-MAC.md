@@ -1,4 +1,4 @@
-# Safari Markdown 0.3.12 — investigação no Mac
+# Safari Markdown 0.3.13 — investigação no Mac
 
 Este código é experimental, não homologado no Safari. Execute primeiro o build e os testes do README da raiz. Não instale duas versões simultaneamente.
 
@@ -36,7 +36,7 @@ Referência Apple (consultada em 2026-12-28): https://developer.apple.com/docume
 4. Clique em **Escolher arquivo Markdown** no popup. No seletor, use **⌘⇧G** para colar o caminho. Confirme que a nova aba só abre após escolher o arquivo e apresenta o Markdown renderizado.
 5. Abra HTML formatado e texto comum e confirme que ambos são preservados. Em Markdown com imagem externa, confirme que o carregamento só ocorre após consentimento.
 
-Informe macOS, Safari, Xcode, versão 0.3.12, estado automático, leitor antes do clique (sim/não), mesma aba/endereço (sim/não), e resultado manual quando aplicável. Não envie conteúdo, URL ou caminho pessoal. Não amplie permissões globais para forçar o resultado.
+Informe macOS, Safari, Xcode, versão 0.3.13, estado automático, leitor antes do clique (sim/não), mesma aba/endereço (sim/não), e resultado manual quando aplicável. Não envie conteúdo, URL ou caminho pessoal. Não amplie permissões globais para forçar o resultado.
 
 O Safari ignora esquemas `file:` nas permissões declaradas no manifesto. Registre os resultados por versão e plataforma. Para controle HTTP de navegação, use `node examples/TESTAR-NAVEGACAO.mjs`. [Compatibilidade de extensões no Safari](https://developer.apple.com/documentation/safariservices/assessing-your-safari-web-extension-s-browser-compatibility)
 

@@ -1,7 +1,9 @@
 import { decodeBytes } from "./charset.js";
 import { language, t } from "./i18n.js";
 import { MAX_BYTES } from "./wasm.js";
-import { createVaultIndex, createVaultIndexAsync, rewriteWikiLinks, vaultLinks } from "./vault-index.js";
+import { createVaultIndex, createVaultIndexAsync, rewriteWikiLinks, vaultBacklink, vaultLinks } from "./vault-index.js";
+import { vaultFacetKey } from "./vault-metadata.js";
+import { loadVaultSearchText, searchVaultContents } from "./vault-search.js";
 import { folderEntry, folderName, receiveFolderImport } from "./vault-handoff.js";
 
 const byId = (name) => document.getElementById("vault-" + name);
@@ -78,7 +80,7 @@ function resolveAttachment(from, link) {
 const NOTES_PER_BATCH = 80;
 const titleOrder = new Intl.Collator(language);
 
-function noteButton(note) {
+function noteButton(note, match, query) {
   const button = document.createElement("button");
   button.type = "button";
   button.dataset.path = note.path;
@@ -87,10 +89,19 @@ function noteButton(note) {
   const path = document.createElement("small");
   path.textContent = note.path;
   button.append(name, path);
+  if (match) {
+    button.dataset.hash = match.hash;
+    button.dataset.query = query;
+    const snippet = document.createElement("small");
+    const highlight = document.createElement("mark");
+    highlight.textContent = match.snippet.slice(match.matchStart, match.matchEnd);
+    snippet.append(match.snippet.slice(0, match.matchStart), highlight, match.snippet.slice(match.matchEnd));
+    button.append(snippet);
+  }
   return button;
 }
 
-function fillNotes(list, notes) {
+function fillNotes(list, notes, matches, query) {
   list.replaceChildren();
   let next = 0;
   const partial = notes.length > NOTES_PER_BATCH;
@@ -106,7 +117,8 @@ function fillNotes(list, notes) {
     let first;
     for (; next < end; next++) {
       const item = document.createElement("li");
-      const button = noteButton(notes[next]);
+      const note = notes[next];
+      const button = noteButton(note, matches?.get(note.path), query);
       first ??= button;
       if (partial) {
         item.setAttribute("aria-posinset", String(next + 1));
@@ -162,6 +174,17 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
   const projection3d = byId("projection-3d");
   const search = byId("search");
   const list = byId("list");
+  const organize = byId("organize");
+  const contentSearch = byId("content-search");
+  const facets = Object.fromEntries(["tags", "type", "status"].map((key) => [key, byId("facet-" + key)]));
+  const remoteContent = byId("remote-content");
+  const readContent = byId("read-content");
+  const cancelContent = byId("cancel-content");
+  const contentProgress = byId("content-progress");
+  const reviewPanel = byId("review-panel");
+  const reviewStatus = byId("review-status");
+  const reviewResults = byId("review-results");
+  const clearNeighborhood = byId("clear-neighborhood");
   const viewTools = byId("tools");
   const status = byId("status");
   const loading = byId("loading");
@@ -178,6 +201,7 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
   let projection = "2d";
   let attachments = new Map(), objectURLs = new Map();
   let remote, collectionRequest, localRequest, noteRequest, graphRequest;
+  let searchRequest, contentRequest, reviewRequest, indexedContent, neighborhood, pendingNeighborhood;
   const noteCache = new Map();
   const searchText = new WeakMap();
   let loadId = 0, navigationId = 0;
@@ -211,7 +235,103 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     return objectURLs.get(target);
   }
 
-  async function openNote(path, hash = "", fromHistory = false) {
+  function connectionPanel(path, text, signal) {
+    const details = document.createElement("details");
+    details.className = "sm-vault-links";
+    const summary = document.createElement("summary");
+    summary.textContent = t("vaultReadingConnections");
+    const mapButton = document.createElement("button");
+    mapButton.type = "button";
+    mapButton.className = "botao";
+    mapButton.textContent = t("vaultNoteNeighborhood");
+    mapButton.onclick = () => {
+      pendingNeighborhood = path;
+      history.back();
+    };
+    const report = document.createElement("div");
+    const activity = document.createElement("p");
+    activity.setAttribute("role", "status");
+    report.append(activity);
+    details.append(summary, report, mapButton);
+    const active = indexedContent?.index || index;
+    let started = false;
+    details.addEventListener("toggle", async () => {
+      if (!details.open || started || signal.aborted) return;
+      started = true;
+      activity.textContent = t("vaultConnectionsBusy");
+      try {
+        if (!active.linksReady && !await active.buildLinks({ signal, pause: nextTask })) return;
+        if (signal.aborted) return;
+        const outgoing = new Set(active.outgoing.get(path));
+        const incoming = new Set(active.incoming.get(path));
+        if (remote) {
+          for (const linked of index.incoming.get(path) || []) incoming.add(linked);
+          for (const { target, wiki } of vaultLinks(text)) {
+            const linked = active.resolve(path, target, wiki);
+            if (linked && linked.path !== path) outgoing.add(linked.path);
+          }
+        }
+        report.replaceChildren(connectionGroup("vaultIncoming", incoming, true), connectionGroup("vaultOutgoing", outgoing));
+        if (remote && !remote.graphComplete && indexedContent?.texts.size !== index.notes.length) {
+          const partial = document.createElement("p");
+          partial.textContent = t("vaultConnectionsPartial");
+          report.prepend(partial);
+        }
+      } catch {
+        if (!signal.aborted) activity.textContent = t("vaultConnectionsError");
+      }
+    });
+
+    function connectionGroup(label, paths = new Set(), incoming = false) {
+      const group = document.createElement("section");
+      const heading = document.createElement("h3");
+      heading.textContent = t(label) + " (" + paths.size + ")";
+      group.append(heading);
+      if (!paths.size) return group;
+      const items = document.createElement("ul");
+      const neighbors = Array.from(paths, (key) => active.byPath.get(key))
+        .sort((a, b) => titleOrder.compare(a.title, b.title));
+      let next = 0;
+      function appendConnections() {
+        const end = Math.min(next + NOTES_PER_BATCH, neighbors.length);
+        for (; next < end; next++) {
+          const { path: linkedPath, title, text } = neighbors[next];
+          const row = document.createElement("li");
+          const anchor = document.createElement("a");
+          anchor.href = "#vault";
+          anchor.dataset.notePath = linkedPath;
+          anchor.textContent = title;
+          row.append(anchor);
+          const raw = text ?? noteCache.get(linkedPath);
+          const reference = incoming && raw && vaultBacklink(raw,
+            (target, wiki) => active.resolve(linkedPath, target, wiki)?.path === path);
+          if (reference) {
+            const snippet = document.createElement("small");
+            snippet.textContent = reference.text;
+            row.append(snippet);
+          }
+          items.append(row);
+        }
+      }
+      appendConnections();
+      group.append(items);
+      if (next < neighbors.length) {
+        const more = document.createElement("button");
+        more.type = "button";
+        const update = () => {
+          more.textContent = t("vaultMoreNotes", neighbors.length - next);
+          more.hidden = next === neighbors.length;
+        };
+        more.onclick = () => { appendConnections(); update(); };
+        update();
+        group.append(more);
+      }
+      return group;
+    }
+    return details;
+  }
+
+  async function openNote(path, hash = "", fromHistory = false, query = "") {
     const note = index?.byPath.get(path);
     if (!note) return;
     const id = ++navigationId;
@@ -223,7 +343,7 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
       const text = source ? await readRemote(source, path, signal) : note.text;
       if (id !== navigationId || signal.aborted) return;
       const ok = await reader.show(text, {
-        path, hash, title: note.title, prepare: (markdown) => prepare(path, markdown),
+        path, hash, query, title: note.title, panel: connectionPanel(path, text, signal), prepare: (markdown) => prepare(path, markdown),
         url: source ? remoteNoteURL(source.catalog.root, path) : null,
         back: () => history.back(),
         open: openNote,
@@ -232,7 +352,7 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
       if (!ok || id !== navigationId) return;
       workspace.inert = true;
       if (!fromHistory) {
-        const state = { vaultSession: session, path, hash };
+        const state = { vaultSession: session, path, hash, query };
         if (history.state?.vaultSession === session) history.replaceState(state, "", route);
         else history.pushState(state, "", route);
       }
@@ -247,7 +367,7 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
 
   window.addEventListener("popstate", async ({ state }) => {
     if (state?.vaultSession === session && index?.byPath.has(state.path)) {
-      await openNote(state.path, state.hash, true);
+      await openNote(state.path, state.hash, true, state.query);
     } else {
       const id = ++navigationId;
       noteRequest?.abort();
@@ -255,6 +375,8 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
       if (id !== navigationId) return;
       workspace.inert = false;
       syncAppearance();
+      if (pendingNeighborhood) await setView("map");
+      if (id !== navigationId) return;
       if (view === "map" && map) map.focus?.();
       else (list.querySelector("button") || search).focus({ preventScroll: true });
     }
@@ -294,21 +416,188 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     );
   }
 
-  function filter(redrawList = true) {
+  function filter(matches) {
     const query = search.value.trim().toLocaleLowerCase(language);
-    const notes = query ? index.notes.filter((note) => {
+    const active = indexedContent?.index || index;
+    const chosen = Object.entries(facets).filter(([, field]) => field.value);
+    const notes = query || chosen.length ? active.notes.filter((note) => {
+      if (chosen.some(([key, field]) => {
+        const value = note.metadata[key];
+        return key === "tags" ? !value.some((tag) => vaultFacetKey(tag) === field.value) :
+          vaultFacetKey(value) !== field.value;
+      })) return false;
+      if (!query || matches?.has(note.path)) return true;
       let text = searchText.get(note);
       if (text === undefined) {
         text = (note.title + " " + note.path).toLocaleLowerCase(language);
         searchText.set(note, text);
       }
       return text.includes(query);
-    }) : index.notes;
-    if (redrawList) fillNotes(list, notes);
-    if (selected && !notes.some((note) => note.path === selected)) select(null);
-    map?.setVisible(query ? notes.map((note) => note.path) : null);
-    status.textContent = query && !notes.length ? t("vaultNoSearchResults") :
+    }) : active.notes;
+    fillNotes(list, notes, matches, search.value.trim());
+    const scoped = neighborhood && new Set([
+      neighborhood, ...(index.incoming.get(neighborhood) || []), ...(index.outgoing.get(neighborhood) || []),
+    ]);
+    const visible = scoped ? notes.filter((note) => scoped.has(note.path)) : notes;
+    if (selected && !visible.some((note) => note.path === selected)) select(null);
+    map?.setVisible(query || chosen.length || scoped ? visible.map((note) => note.path) : null);
+    status.textContent = (query || chosen.length) && !notes.length ? t("vaultNoSearchResults") :
       remote?.catalog.partial ? t("vaultGitHubPartial") : "";
+  }
+
+  async function applyFilter() {
+    searchRequest?.abort();
+    const query = search.value.trim();
+    if (!index || !query || !contentSearch.checked || (remote && !indexedContent)) {
+      if (index) filter();
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    searchRequest = controller;
+    status.textContent = t("vaultSearchingContent");
+    try {
+      const matches = await searchVaultContents(index.notes, query, { signal, texts: indexedContent?.texts });
+      if (!signal.aborted) filter(matches);
+    } catch {
+      if (!signal.aborted) status.textContent = t("vaultContentError");
+    } finally {
+      if (searchRequest === controller) searchRequest = null;
+    }
+  }
+
+  function refreshFacets() {
+    const available = (indexedContent?.index || index).facets;
+    for (const [key, field] of Object.entries(facets)) {
+      const prior = field.value;
+      const options = available[key].map(({ value, count }) =>
+        new Option(value + " (" + count + ")", vaultFacetKey(value)));
+      field.replaceChildren(new Option(t("vaultAllValues"), ""), ...options);
+      if (options.some((option) => option.value === prior)) field.value = prior;
+      field.disabled = !options.length;
+    }
+  }
+
+  async function showNeighborhood() {
+    if (pendingNeighborhood && map && view === "map") {
+      neighborhood = pendingNeighborhood;
+      pendingNeighborhood = null;
+      clearNeighborhood.hidden = false;
+      search.value = "";
+      for (const field of Object.values(facets)) field.value = "";
+      await applyFilter();
+    }
+    if (!neighborhood || !map || view !== "map") return;
+    select(neighborhood);
+    map.fit();
+  }
+
+  async function prepareRemoteContent() {
+    if (!remote || contentRequest) return;
+    const source = remote;
+    const controller = new AbortController();
+    contentRequest = controller;
+    const { signal } = controller;
+    readContent.disabled = true;
+    cancelContent.hidden = false;
+    try {
+      const result = await loadVaultSearchText(source.catalog.notes, {
+        signal,
+        read: (path) => readRemote(source, path, signal),
+        onProgress(done, total) { contentProgress.textContent = t("vaultFetchingNotes", done, total); },
+      });
+      const entries = source.catalog.notes.map((entry) => ({ ...entry, text: result.texts.get(entry.path) }));
+      const enriched = await createVaultIndexAsync(entries, {
+        signal, pause: nextTask, deferLinks: true,
+        resolveTarget: (_, target, wiki) => remoteTarget(source.catalog.root, target, wiki),
+      });
+      if (signal.aborted || remote !== source || !enriched) return;
+      indexedContent = { ...result, index: enriched };
+      refreshFacets();
+      contentProgress.textContent = t("vaultContentPartial", result.texts.size, entries.length);
+      readContent.hidden = !result.failed;
+      readContent.textContent = t("vaultRetryContent");
+      await applyFilter();
+      if (reviewPanel.hidden === false) await reviewLinks();
+    } catch {
+      if (!signal.aborted) contentProgress.textContent = t("vaultContentError");
+    } finally {
+      if (contentRequest === controller) {
+        contentRequest = null;
+        readContent.disabled = false;
+        cancelContent.hidden = true;
+        if (signal.aborted) contentProgress.textContent = "";
+      }
+    }
+  }
+
+  async function reviewLinks() {
+    reviewPanel.hidden = false;
+    reviewResults.replaceChildren();
+    if (remote && !indexedContent) {
+      remoteContent.hidden = false;
+      readContent.focus();
+      return;
+    }
+    reviewRequest?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    reviewRequest = controller;
+    const active = indexedContent?.index || index;
+    reviewStatus.textContent = t("vaultReviewBusy");
+    try {
+      const report = await active.buildReview({ signal, pause: nextTask });
+      if (!report || signal.aborted) return;
+      const groups = [
+        ["vaultMissingLinks", report.unresolved.filter(({ kind }) => kind === "missing")],
+        ["vaultAmbiguousLinks", report.unresolved.filter(({ kind }) => kind === "ambiguous")],
+        ["vaultUnlinkedMentions", report.mentions],
+      ];
+      reviewStatus.textContent = indexedContent && indexedContent.texts.size < index.notes.length ?
+        t("vaultContentPartial", indexedContent.texts.size, index.notes.length) : "";
+      for (const [label, issues] of groups) if (issues.length) {
+        const section = document.createElement("details");
+        const title = document.createElement("summary");
+        title.textContent = t(label) + " (" + issues.length + ")";
+        section.append(title);
+        section.addEventListener("toggle", () => {
+          if (section.open && section.childElementCount === 1) renderIssues(section, issues, active);
+        });
+        reviewResults.append(section);
+      }
+      if (!reviewResults.childElementCount && !reviewStatus.textContent) reviewStatus.textContent = t("vaultReviewEmpty");
+    } catch {
+      if (!signal.aborted) reviewStatus.textContent = t("vaultReviewError");
+    } finally {
+      if (reviewRequest === controller) reviewRequest = null;
+    }
+  }
+
+  function renderIssues(section, issues, active) {
+    const rows = document.createElement("ul");
+    const more = document.createElement("button");
+    more.type = "button";
+    let next = 0;
+    function appendRows() {
+      for (const end = Math.min(next + NOTES_PER_BATCH, issues.length); next < end; next++) {
+        const { source, target, label, text, candidates } = issues[next];
+        const row = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = active.byPath.get(source)?.title || source;
+        button.title = source;
+        button.onclick = () => { void openNote(source); };
+        row.append(button, " · " + (label || active.byPath.get(target)?.title || target));
+        if (text) row.append(" · " + text);
+        if (candidates?.length) row.append(" · " + candidates.join(", "));
+        rows.append(row);
+      }
+      more.hidden = next === issues.length;
+      more.textContent = t("vaultMoreNotes", issues.length - next);
+    }
+    more.onclick = appendRows;
+    appendRows();
+    section.append(rows, more);
   }
 
   function showLocalProgress(message, done, total) {
@@ -331,8 +620,10 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
 
   async function setView(next) {
     if (next === "map" && remote && !remote.graphReady) {
+      const pending = remote.catalog.notes.filter((note) =>
+        !Array.isArray(note.links) && !indexedContent?.texts.has(note.path)).length;
+      if (!pending) return loadRemoteGraph();
       if (consent.hidden) {
-        const pending = remote.catalog.notes.filter((note) => !Array.isArray(note.links)).length;
         consentNote.textContent = t(pending === 1 ? "vaultRemoteConsentOne" : "vaultRemoteConsentMany", pending);
         consent.hidden = false;
         buildMap.focus();
@@ -346,7 +637,8 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     byId("list-button").setAttribute("aria-pressed", String(next === "list"));
     byId("map-button").setAttribute("aria-pressed", String(next === "map"));
     try { localStorage.setItem(preference, next); } catch {}
-    if (next !== "map" || map || mapLoading) return;
+    if (next !== "map" || mapLoading) return;
+    if (map) return showNeighborhood();
     const initial = index;
     const controller = new AbortController();
     const { signal } = controller;
@@ -371,7 +663,8 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
       });
       setProjection(projection);
       projectionControls.hidden = false;
-      filter(false);
+      if (pendingNeighborhood) await showNeighborhood();
+      else await applyFilter();
     } catch {
       if (!signal.aborted) status.textContent = t("vaultMapError");
     } finally {
@@ -383,6 +676,7 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
   }
 
   async function readRemote(source, path, signal) {
+    if (source === remote && indexedContent?.texts.has(path)) return indexedContent.texts.get(path);
     if (noteCache.has(path)) return noteCache.get(path);
     const text = await source.catalog.read(path, { signal });
     if (!signal.aborted && source === remote) {
@@ -393,6 +687,7 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
   }
 
   function cancelGraph() {
+    pendingNeighborhood = null;
     if (mapLoading) {
       mapLoading.abort();
       mapLoading = null;
@@ -409,8 +704,11 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     const source = remote;
     graphRequest = new AbortController();
     const { signal } = graphRequest;
-    const entries = source.catalog.notes.map((note) => ({ ...note }));
-    const pending = entries.filter((note) => !Array.isArray(note.links));
+    const entries = source.catalog.notes.map((note) => {
+      const text = indexedContent?.texts.get(note.path);
+      return typeof text === "string" ? { ...note, text } : { ...note };
+    });
+    const pending = entries.filter((note) => typeof note.text !== "string" && !Array.isArray(note.links));
     const encoder = new TextEncoder();
     let next = 0, done = 0, failed = 0, bytes = 0;
     function progress() {
@@ -436,7 +734,9 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     buildMap.disabled = false;
     consent.hidden = true;
     source.graphReady = true;
+    source.graphComplete = failed === 0 && next === pending.length;
     index = remoteIndex(source.catalog, entries);
+    refreshFacets();
     const unavailable = failed + pending.length - next;
     if (unavailable) byId("count").textContent = noteCount(index.notes.length) + " · " + t("vaultUnverified", unavailable);
     await setView("map");
@@ -461,7 +761,18 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     attachments = files;
     remote = source;
     noteCache.clear();
+    for (const request of [searchRequest, contentRequest, reviewRequest]) request?.abort();
+    searchRequest = contentRequest = reviewRequest = null;
+    indexedContent = neighborhood = pendingNeighborhood = null;
+    clearNeighborhood.hidden = remoteContent.hidden = cancelContent.hidden = reviewPanel.hidden = true;
+    readContent.disabled = readContent.hidden = contentSearch.checked = false;
+    contentProgress.textContent = reviewStatus.textContent = "";
+    readContent.textContent = t("vaultReadContent");
+    reviewResults.replaceChildren();
     index = nextIndex;
+    for (const field of Object.values(facets)) field.value = "";
+    refreshFacets();
+    organize.hidden = false;
     preference = viewKey(remote?.catalog.root || name, index.notes.map(({ path }) => path));
     let saved = "list";
     try {
@@ -504,8 +815,9 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     try {
       const catalog = await remoteCatalog(remoteInput.value, signal);
       if (signal.aborted || ticket !== loadId) return;
+      const graphComplete = catalog.notes.every((note) => Array.isArray(note.links));
       await loadCollection(catalog.name, remoteIndex(catalog), {
-        source: { catalog, graphReady: catalog.notes.every((note) => Array.isArray(note.links)) },
+        source: { catalog, graphReady: graphComplete, graphComplete },
       });
     } catch (error) {
       if (!signal.aborted && ticket === loadId) status.textContent = error.message || t("vaultRemoteError");
@@ -528,11 +840,33 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
   byId("open-note").onclick = () => { if (selected) void openNote(selected); };
   function openListNote(event) {
     const note = event.target.closest("button[data-path]");
-    if (note) void openNote(note.dataset.path);
+    if (note) void openNote(note.dataset.path, note.dataset.hash, false, note.dataset.query);
   }
   list.onclick = openListNote;
   byId("connections").onclick = openListNote;
-  search.oninput = () => filter();
+  search.oninput = () => { void applyFilter(); };
+  contentSearch.onchange = () => {
+    if (remote && contentSearch.checked && !indexedContent) remoteContent.hidden = false;
+    void applyFilter();
+  };
+  organize.ontoggle = () => {
+    if (remote && organize.open && !indexedContent) remoteContent.hidden = false;
+  };
+  for (const field of Object.values(facets)) field.onchange = () => { void applyFilter(); };
+  readContent.onclick = () => { void prepareRemoteContent(); };
+  cancelContent.onclick = () => contentRequest?.abort();
+  byId("review").onclick = () => { void reviewLinks(); };
+  byId("close-review").onclick = () => {
+    reviewRequest?.abort();
+    reviewPanel.hidden = true;
+    byId("review").focus();
+  };
+  clearNeighborhood.onclick = async () => {
+    neighborhood = pendingNeighborhood = null;
+    clearNeighborhood.hidden = true;
+    await applyFilter();
+    map?.fit();
+  };
   if (!remoteMode && !("webkitdirectory" in chooser)) {
     chooser.disabled = true;
     status.textContent = t("vaultLocalUnsupported");
@@ -547,7 +881,7 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     cancelGraph();
     status.textContent = "";
     showLocalProgress(t("vaultPreparing"));
-    for (const control of [viewTools, list, mapView]) control.inert = true;
+    for (const control of [viewTools, organize, remoteContent, reviewPanel, list, mapView]) control.inert = true;
     try {
       const imported = importId && folderTransfer !== "unavailable" ?
         await receiveFolderImport(importId, "reader", { signal }) : null;
@@ -630,7 +964,7 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
       if (ticket === loadId) {
         loading.hidden = true;
         localPicker.hidden = false;
-        for (const control of [viewTools, list, mapView]) control.inert = false;
+        for (const control of [viewTools, organize, remoteContent, reviewPanel, list, mapView]) control.inert = false;
         localRequest = null;
       }
     }

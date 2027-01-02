@@ -1,4 +1,4 @@
-# Safari Markdown 0.3.12
+# Safari Markdown 0.3.13
 
 Fontes experimentais para investigar a leitura Markdown no Safari. **Não homologado no Safari.** Núcleo Rust/WebAssembly, leitor e diagnóstico em uma extensão. Repositório público de fontes, sem release, instalador ou deploy.
 
@@ -8,7 +8,13 @@ Um link HTTP(S) aberto no Safari inicia a leitura na própria aba quando o site 
 
 Abas web e arquivos escolhidos usam o mesmo leitor, com menu **Leitura**, fonte, estilos, tema, sumário, diagramas e gráficos. O menu abre junto ao botão. Ao voltar de um arquivo escolhido, é possível continuar a leitura ou selecionar outro arquivo. O seletor concede acesso apenas ao arquivo escolhido, portanto imagens e arquivos vizinhos referenciados por caminhos relativos não estão disponíveis nessa leitura.
 
-**Carregar vault** abre o seletor direto no popup. Assim que a pasta é escolhida, a extensão cria a aba do vault e apresenta o progresso da importação e da indexação. A pasta concedida pelo seletor fica disponível até sair ou recarregar a aba. A interface segue o idioma do navegador e usa inglês como padrão. A lista mostra as primeiras 80 notas por vez. A busca percorre o vault inteiro, e **Mostrar mais notas** carrega o próximo bloco. As conexões do vault local são calculadas quando você abre o mapa.
+**Carregar vault** abre o seletor direto no popup. Assim que a pasta é escolhida, a extensão cria a aba do vault e apresenta o progresso da importação e da indexação. A pasta concedida pelo seletor fica disponível até sair ou recarregar a aba. A interface segue o idioma do navegador e usa inglês como padrão. A lista mostra as primeiras 80 notas por vez. A busca percorre o vault inteiro, e **Mostrar mais notas** carrega o próximo bloco. As conexões do vault local são calculadas sob demanda.
+
+Na leitura, **Conexões desta nota** reúne referências recebidas, trechos das notas que apontam para ela e os links de saída. **Mapa ao redor desta nota** mostra a nota e suas conexões diretas.
+
+Em **Busca e organização**, ative **Buscar no conteúdo das notas** para ver trechos realçados e saltar à seção correspondente. Use as coleções por `tags`, `type` e `status` do YAML e **Revisar links** para encontrar destinos quebrados, destinos ambíguos e possíveis menções sem link. Em vaults remotos, **Ler notas remotas** autoriza a busca em lote com limite de 24 MiB. O conteúdo fica na memória da aba, e o resultado informa a cobertura parcial.
+
+No menu **Mais opções** do popup, capture o texto da página ou a seleção. A prévia permite acrescentar um comentário antes de baixar um `.md` ou compartilhá-lo, quando o sistema aceita compartilhar arquivos desse formato.
 
 O mapa usa o renderizador do Astra Graph. Cada pasta abre com projeção **2D**. A cor do ponto passa da cor do grupo pelo laranja até o vermelho-escuro conforme a quantidade de notas distintas ligadas a ele. A escala é calculada para a pasta e mantém as notas isoladas com círculos vazados. Passe o mouse sobre um ponto para ver o nome da nota e das notas ligadas. O primeiro clique fixa a seleção e exibe as conexões no painel. Clique de novo no ponto ou use **Abrir nota** para ler. Use a roda, a pinça ou os botões para aproximar. Em **3D**, as notas mais conectadas ficam perto do núcleo do globo e as isoladas ficam na superfície. Arraste para girar o globo. Em vaults com muitas notas, o globo mantém interativos todos os pontos e prioriza os rótulos em foco. O painel mantém a lista completa de conexões. Clique ou toque no fundo, ou pressione Escape no mapa, para limpar a seleção. Voltar da leitura recupera a projeção, a seleção e a posição da câmera.
 
@@ -16,14 +22,14 @@ O mapa usa o renderizador do Astra Graph. Cada pasta abre com projeção **2D**.
 
 **GitHub.** Abra o repositório ou uma pasta dele no Safari, com o Safari Markdown autorizado para `github.com`. Use **Carregar este vault** no popup ou informe a mesma URL em **Carregar vault remoto**. Mantenha a aba do GitHub aberta durante a leitura. A extensão usa o acesso que essa aba já tem à conta e busca as notas sob demanda.
 
-Exemplo de índice JSON. Publique `indice.json` na raiz da pasta de notas. `path` é relativo a essa raiz, `links` é opcional e pode conter destinos Markdown ou objetos com `target` e `wiki: true`. Uma lista `links: []` indica que a nota não aponta para outra.
+Exemplo de índice JSON. Publique `indice.json` na raiz da pasta de notas. `path` é relativo a essa raiz, `links` é opcional e pode conter destinos Markdown ou objetos com `target` e `wiki: true`. Uma lista `links: []` indica que a nota não aponta para outra. Use o objeto opcional `metadata` para publicar `tags`, `type` e `status` no catálogo.
 
 ```json
 {
   "version": 1,
   "title": "Notas do projeto",
   "notes": [
-    {"path": "README.md", "links": ["guias/instalacao.md"]},
+    {"path": "README.md", "links": ["guias/instalacao.md"], "metadata": {"tags": ["projeto"], "type": "guia", "status": "ativo"}},
     {"path": "guias/instalacao.md", "links": ["../README.md"]},
     {"path": "anotacao.md", "links": []}
   ]
@@ -49,7 +55,7 @@ npm test
 node core/tests/abi.mjs
 ```
 
-O build gera `extension/` e `dist/safari-markdown-0.3.12.zip` com manifesto na raiz. Bibliotecas JS, fontes e ícones são copiados de dependências fixadas nos lockfiles. Não é necessário npm global nem wasm-pack. Não execute `npm audit fix` para reproduzir esta candidata.
+O build gera `extension/` e `dist/safari-markdown-0.3.13.zip` com manifesto na raiz. Bibliotecas JS, fontes e ícones são copiados de dependências fixadas nos lockfiles. Não é necessário npm global nem wasm-pack. Não execute `npm audit fix` para reproduzir esta candidata.
 
 Teste automatizado opcional em Chromium (não comprova Safari):
 

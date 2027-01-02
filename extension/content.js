@@ -293,6 +293,66 @@
     }
   };
 
+  // extension/locale-second-brain.js
+  var secondBrainMessages = {
+    en: {
+      vaultOrganize: "Search and organize",
+      vaultSearchContent: "Search note content",
+      vaultTags: "Tag",
+      vaultType: "Type",
+      vaultState: "Status",
+      vaultAllValues: "All",
+      vaultReview: "Review links",
+      vaultCloseReview: "Close review",
+      vaultReviewBusy: "Reviewing notes\u2026",
+      vaultReviewError: "Could not review the links.",
+      vaultMissingLinks: "Broken links",
+      vaultAmbiguousLinks: "Ambiguous links",
+      vaultUnlinkedMentions: "Unlinked mentions",
+      vaultReviewEmpty: "No issues or unlinked mentions found.",
+      vaultRemoteContentExplanation: "Read remote notes to search their content, collect metadata, and review links. The notes are held in this tab.",
+      vaultReadContent: "Read remote notes",
+      vaultRetryContent: "Retry reading notes",
+      vaultContentPartial: "Remote content is available for $1 of $2 notes.",
+      vaultSearchingContent: "Searching note content\u2026",
+      vaultContentError: "Could not read note content.",
+      vaultReadingConnections: "Note connections",
+      vaultConnectionsBusy: "Finding connections\u2026",
+      vaultConnectionsPartial: "Showing known references. The extension has not read all remote notes.",
+      vaultConnectionsError: "Could not find connections.",
+      vaultNoteNeighborhood: "Map around this note",
+      vaultClearNeighborhood: "Show entire vault"
+    },
+    pt: {
+      vaultOrganize: "Busca e organiza\xE7\xE3o",
+      vaultSearchContent: "Buscar no conte\xFAdo das notas",
+      vaultTags: "Tag",
+      vaultType: "Tipo",
+      vaultState: "Status",
+      vaultAllValues: "Todos",
+      vaultReview: "Revisar links",
+      vaultCloseReview: "Fechar revis\xE3o",
+      vaultReviewBusy: "Revisando notas\u2026",
+      vaultReviewError: "N\xE3o foi poss\xEDvel revisar os links.",
+      vaultMissingLinks: "Links quebrados",
+      vaultAmbiguousLinks: "Links amb\xEDguos",
+      vaultUnlinkedMentions: "Men\xE7\xF5es sem link",
+      vaultReviewEmpty: "Nenhum problema ou men\xE7\xE3o sem link encontrado.",
+      vaultRemoteContentExplanation: "Leia as notas remotas para buscar no conte\xFAdo, reunir metadados e revisar links. As notas ficam na mem\xF3ria desta aba.",
+      vaultReadContent: "Ler notas remotas",
+      vaultRetryContent: "Tentar ler as notas novamente",
+      vaultContentPartial: "Conte\xFAdo remoto dispon\xEDvel para $1 de $2 notas.",
+      vaultSearchingContent: "Buscando no conte\xFAdo das notas\u2026",
+      vaultContentError: "N\xE3o foi poss\xEDvel ler o conte\xFAdo das notas.",
+      vaultReadingConnections: "Conex\xF5es desta nota",
+      vaultConnectionsBusy: "Buscando conex\xF5es\u2026",
+      vaultConnectionsPartial: "Refer\xEAncias conhecidas at\xE9 agora. A extens\xE3o ainda n\xE3o leu todas as notas remotas.",
+      vaultConnectionsError: "N\xE3o foi poss\xEDvel encontrar as conex\xF5es.",
+      vaultNoteNeighborhood: "Mapa ao redor desta nota",
+      vaultClearNeighborhood: "Mostrar o vault inteiro"
+    }
+  };
+
   // extension/locale-reader.js
   var readerEnglish = {
     "biblioteca indispon\xEDvel": "library unavailable",
@@ -437,7 +497,7 @@
     return /^pt(?:-|$)/i.test(preferred ?? "") ? "pt" : "en";
   }
   var language = interfaceLanguage(globalThis.navigator?.language || extension?.i18n?.getUILanguage?.());
-  var messages = { ...uiMessages[language], ...vaultMessages[language], ...transferMessages[language] };
+  var messages = { ...uiMessages[language], ...vaultMessages[language], ...transferMessages[language], ...secondBrainMessages[language] };
   function format(message, values) {
     return message.replace(/\$(\d+)/g, (token, index) => values[Number(index) - 1] ?? token);
   }
@@ -1260,7 +1320,7 @@
       movimento && smEl("label", { class: "interruptor" }, movimento, smEl("span", { text: uiText("Reduzir movimento") }))
     ];
   }
-  function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, preferencias, baseURL = location.href, nativeControls = false, aoFechar, aoCorrigir, aoRestaurar, aoPreferir, arquivo, imagemLocal, tituloDocumento }) {
+  function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, preferencias, baseURL = location.href, nativeControls = false, aoFechar, aoCorrigir, aoRestaurar, aoPreferir, arquivo, imagemLocal, tituloDocumento, painelVault }) {
     const obterImagemComoBlob = !baseURL || location.protocol.endsWith("-extension:");
     const reduzSO = matchMedia("(prefers-reduced-motion: reduce)");
     const escuroSO = matchMedia("(prefers-color-scheme: dark)");
@@ -1371,6 +1431,7 @@
     const doc = smEl("article", { class: "sm-doc" });
     const sumario = smEl("nav", { class: "sumario", "aria-label": uiText("Neste documento"), hidden: true });
     const main = smEl("main", { tabindex: "-1" }, doc);
+    if (painelVault) main.prepend(painelVault);
     const pagina = smEl("div", { class: "pagina" }, sumario, main);
     const bruto = smEl("pre", { class: "sm-fonte sm-fonte--doc", tabindex: "0", "aria-label": uiText("Markdown recebido"), hidden: !nativeControls });
     bruto.textContent = original;
@@ -1414,18 +1475,29 @@
     const shell = smEl("section", { class: "sm-shell", lang: language }, barra, aviso, pagina, bruto, anuncioEl, dlgDiagrama, dlgExternos);
     sombra.append(shell);
     smFontes();
-    function abrirTrecho(hash2) {
+    function abrirTrecho(hash2, busca = "") {
       if (!raiz.isConnected || raiz.hidden) return;
       soltarAncora?.();
-      if (!hash2) {
-        raiz.scrollTop = 0;
-        return;
-      }
+      let titulo2;
       try {
-        const id = decodeURIComponent(hash2.slice(1));
-        sombra.getElementById(id)?.scrollIntoView({ block: "start" });
+        titulo2 = hash2 && sombra.getElementById(decodeURIComponent(hash2.slice(1)));
       } catch {
       }
+      if (busca) {
+        const normalizar = (texto) => texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ");
+        const termo = normalizar(busca);
+        let noTrecho = !titulo2;
+        for (const bloco of doc.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,pre,td,dt,dd")) {
+          if (bloco === titulo2) noTrecho = true;
+          else if (noTrecho && titulo2 && /^H[1-6]$/.test(bloco.tagName)) break;
+          if (noTrecho && normalizar(bloco.textContent).includes(termo)) {
+            bloco.scrollIntoView({ block: "center" });
+            return;
+          }
+        }
+      }
+      if (titulo2) titulo2.scrollIntoView({ block: "start" });
+      else if (!hash2) raiz.scrollTop = 0;
     }
     const navegarTrecho = () => abrirTrecho(location.hash);
     shell.addEventListener("click", (event) => {

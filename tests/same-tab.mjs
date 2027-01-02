@@ -173,6 +173,7 @@ try {
         "nenhum fetch automático além da navegação/reload",
       );
       if (wrong) {
+        await page.getByRole("button", { name: "Leitura", exact: true }).click();
         await page
           .getByRole("button", { name: "Restaurar fonte", exact: true })
           .click();
