@@ -1,0 +1,23 @@
+.sm-vault-link-preview {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  width: max-content;
+  overflow: auto;
+  padding: .65rem .8rem;
+  border: 1px solid var(--sm-regra, #879399);
+  border-radius: .65rem;
+  background: var(--sm-papel, Canvas);
+  color: var(--sm-tinta, CanvasText);
+  box-shadow: 0 5px 20px rgb(0 0 0 / .18);
+  font: .87rem/1.45 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.sm-vault-link-preview[hidden],
+.sm-vault-link-preview p[hidden] {
+  display: none;
+}
+.sm-vault-link-preview p {
+  margin: .2rem 0 0;
+}

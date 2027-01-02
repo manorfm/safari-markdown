@@ -121,15 +121,114 @@ button { font: inherit; }
 /* Indisponível sem sair da ordem de foco (aria-disabled): mesma aparência de .botao:disabled. */
 .lista-externos .botao[aria-disabled="true"], .lista-externos .botao[aria-disabled="true"]:hover { cursor: default; color: var(--sm-tinta-2); border-color: var(--sm-regra); background: transparent; }
 
+/* Connections share the reader's palette, with a single compact disclosure on narrow screens. */
+.sm-vault-main { min-width: 0; }
+.sm-vault-sidebar {
+  min-width: 0;
+  margin: 2rem max(1rem, var(--doc-gutter, 0rem)) 0;
+}
 .sm-vault-links {
-  margin-block: 2rem;
-  padding-block: 1rem;
-  border-block-start: 1px solid currentColor;
+  border: 1px solid var(--sm-regra);
+  border-radius: 12px;
+  background: var(--sm-papel-2);
   overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  line-height: 1.42;
+}
+.sm-vault-links summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.95rem;
+  cursor: pointer;
+  font-weight: 650;
+  list-style: none;
+}
+.sm-vault-links summary::-webkit-details-marker { display: none; }
+.sm-vault-links summary::after {
+  content: "";
+  flex: 0 0 auto;
+  width: 0.48rem;
+  height: 0.48rem;
+  margin-inline: 0.2rem;
+  border: solid var(--sm-tinta-2);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.sm-vault-links[open] summary::after { transform: rotate(225deg); }
+.sm-vault-links > div { border-block-start: 1px solid var(--sm-regra); padding: 0.8rem; }
+.sm-vault-links__body > section + section { margin-block-start: 1rem; }
+.sm-vault-links h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem;
+  margin: 0 0 0.25rem;
+  padding-inline: 0.3rem;
+  color: var(--sm-tinta-2);
+  font: 600 0.75rem/1.4 var(--sm-fonte-ui);
+}
+.sm-vault-links h3 span {
+  min-width: 1.35rem;
+  padding-inline: 0.22rem;
+  border: 1px solid var(--sm-regra);
+  border-radius: 999px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.sm-vault-links ul { list-style: none; padding: 0; margin: 0; }
+.sm-vault-links li + li { border-block-start: 1px solid var(--sm-regra); }
+.sm-vault-links a {
+  display: block;
+  padding: 0.48rem 0.3rem;
+  color: var(--sm-tinta);
+  text-decoration: none;
+}
+.sm-vault-links a:hover strong { color: var(--sm-acento); text-decoration: underline; }
+.sm-vault-links strong { font-weight: 550; }
+.sm-vault-links small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-block-start: 0.15rem;
+  color: var(--sm-tinta-2);
+  font-size: 0.8rem;
+}
+.sm-vault-links__notice { margin: 0 0 0.55rem; color: var(--sm-tinta-2); }
+.sm-vault-links__notice:empty { display: none; }
+.sm-vault-links__map { width: 100%; margin-block-start: 0.65rem; justify-content: center; }
+.sm-vault-links__more { margin-block-start: 0.5rem; }
+.sm-vault-links :focus-visible { outline: 2px solid var(--sm-acento); outline-offset: 2px; }
+
+@media (min-width: 58rem) {
+  .pagina.pagina--vault {
+    padding-inline: clamp(1rem, 2.4vw, 2.25rem);
+    max-width: 96rem;
+    margin-inline: auto;
+  }
+  .sm-vault-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(13rem, 20vw, 17.5rem);
+    align-items: start;
+    gap: clamp(1rem, 2vw, 2rem);
+  }
+  .sm-vault-sidebar {
+    position: sticky;
+    inset-block-start: calc(var(--barra-altura) + 1rem);
+    margin: 0;
+  }
+  .sm-vault-links {
+    max-height: calc(100dvh - var(--barra-altura) - 2rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  :host([data-estilo="editorial"]) .sm-vault-main .sm-doc { --extra: 0rem; }
 }
 
-.sm-vault-links summary { cursor: pointer; font-weight: 600; }
-.sm-vault-links ul { padding-inline-start: 1.25rem; }
-.sm-vault-links li + li { margin-top: 0.5rem; }
-.sm-vault-links small { display: block; }
-.sm-vault-links button { font: inherit; }
+@media print {
+  .sm-vault-sidebar { display: none; }
+  .sm-vault-main { display: block; }
+}

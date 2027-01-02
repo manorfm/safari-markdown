@@ -362,8 +362,11 @@ export function smMontarLeitor({ raiz, sombra, fragmento, original, explicacao, 
   const doc = smEl("article", { class: "sm-doc" });
   const sumario = smEl("nav", { class: "sumario", "aria-label": uiText("Neste documento"), hidden: true });
   const main = smEl("main", { tabindex: "-1" }, doc);
-  if (painelVault) main.prepend(painelVault);
-  const pagina = smEl("div", { class: "pagina" }, sumario, main);
+  if (painelVault) {
+    main.classList.add("sm-vault-main");
+    main.append(smEl("aside", { class: "sm-vault-sidebar" }, painelVault));
+  }
+  const pagina = smEl("div", { class: painelVault ? "pagina pagina--vault" : "pagina" }, sumario, main);
   const bruto = smEl("pre", { class: "sm-fonte sm-fonte--doc", tabindex: "0", "aria-label": uiText("Markdown recebido"), hidden: !nativeControls });
   bruto.textContent = original;
 

@@ -1,7 +1,7 @@
 import { decodeBytes } from "./charset.js";
 import { language, t } from "./i18n.js";
 import { MAX_BYTES } from "./wasm.js";
-import { createVaultIndex, createVaultIndexAsync, rewriteWikiLinks, vaultBacklink, vaultLinks } from "./vault-index.js";
+import { createVaultIndex, createVaultIndexAsync, rewriteWikiLinks, vaultBacklink, vaultLinks, vaultNoteDescription } from "./vault-index.js";
 import { vaultFacetKey } from "./vault-metadata.js";
 import { loadVaultSearchText, searchVaultContents } from "./vault-search.js";
 import { folderEntry, folderName, receiveFolderImport } from "./vault-handoff.js";
@@ -169,9 +169,6 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
   const panel = byId("panel");
   const graph = byId("graph");
   const mapView = byId("map-view");
-  const projectionControls = byId("projection");
-  const projection2d = byId("projection-2d");
-  const projection3d = byId("projection-3d");
   const search = byId("search");
   const list = byId("list");
   const organize = byId("organize");
@@ -198,11 +195,11 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
   const session = crypto.randomUUID();
   const route = remoteMode ? "#vault-remote" : "#vault";
   let index, map, mapLoading, selected, view, preference;
-  let projection = "2d";
   let attachments = new Map(), objectURLs = new Map();
   let remote, collectionRequest, localRequest, noteRequest, graphRequest;
   let searchRequest, contentRequest, reviewRequest, indexedContent, neighborhood, pendingNeighborhood;
   const noteCache = new Map();
+  const descriptions = new WeakMap();
   const searchText = new WeakMap();
   let loadId = 0, navigationId = 0;
   history.replaceState(null, "", location.pathname + route);
@@ -235,6 +232,18 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     return objectURLs.get(target);
   }
 
+  function previewNote(path) {
+    const note = (indexedContent?.index || index)?.byPath.get(path);
+    if (!note) return null;
+    let description = note.description;
+    if (!description && note.text !== undefined) {
+      if (!descriptions.has(note)) descriptions.set(note, vaultNoteDescription(note.text));
+      description = descriptions.get(note);
+    }
+    if (!description && noteCache.has(path)) description = vaultNoteDescription(noteCache.get(path));
+    return { title: note.title, description };
+  }
+
   function connectionPanel(path, text, signal) {
     const details = document.createElement("details");
     details.className = "sm-vault-links";
@@ -242,17 +251,21 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     summary.textContent = t("vaultReadingConnections");
     const mapButton = document.createElement("button");
     mapButton.type = "button";
-    mapButton.className = "botao";
+    mapButton.className = "botao sm-vault-links__map";
     mapButton.textContent = t("vaultNoteNeighborhood");
     mapButton.onclick = () => {
       pendingNeighborhood = path;
       history.back();
     };
     const report = document.createElement("div");
+    report.className = "sm-vault-links__body";
     const activity = document.createElement("p");
+    activity.className = "sm-vault-links__notice";
     activity.setAttribute("role", "status");
     report.append(activity);
-    details.append(summary, report, mapButton);
+    const inside = document.createElement("div");
+    inside.append(report, mapButton);
+    details.append(summary, inside);
     const active = indexedContent?.index || index;
     let started = false;
     details.addEventListener("toggle", async () => {
@@ -271,23 +284,26 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
             if (linked && linked.path !== path) outgoing.add(linked.path);
           }
         }
-        report.replaceChildren(connectionGroup("vaultIncoming", incoming, true), connectionGroup("vaultOutgoing", outgoing));
-        if (remote && !remote.graphComplete && indexedContent?.texts.size !== index.notes.length) {
-          const partial = document.createElement("p");
-          partial.textContent = t("vaultConnectionsPartial");
-          report.prepend(partial);
-        }
+        const groups = [];
+        if (incoming.size) groups.push(connectionGroup("vaultIncoming", incoming, true));
+        if (outgoing.size) groups.push(connectionGroup("vaultOutgoing", outgoing));
+        const partial = remote && !remote.graphComplete && indexedContent?.texts.size !== index.notes.length;
+        activity.textContent = partial ? t("vaultConnectionsPartial") :
+          groups.length ? "" : t("vaultConnectionsEmpty");
+        report.replaceChildren(activity, ...groups);
       } catch {
         if (!signal.aborted) activity.textContent = t("vaultConnectionsError");
       }
     });
+    details.open = matchMedia("(min-width: 58rem)").matches;
 
-    function connectionGroup(label, paths = new Set(), incoming = false) {
+    function connectionGroup(label, paths, incoming = false) {
       const group = document.createElement("section");
       const heading = document.createElement("h3");
-      heading.textContent = t(label) + " (" + paths.size + ")";
+      const count = document.createElement("span");
+      count.textContent = paths.size;
+      heading.append(t(label), " ", count);
       group.append(heading);
-      if (!paths.size) return group;
       const items = document.createElement("ul");
       const neighbors = Array.from(paths, (key) => active.byPath.get(key))
         .sort((a, b) => titleOrder.compare(a.title, b.title));
@@ -300,7 +316,9 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
           const anchor = document.createElement("a");
           anchor.href = "#vault";
           anchor.dataset.notePath = linkedPath;
-          anchor.textContent = title;
+          const heading = document.createElement("strong");
+          heading.textContent = title;
+          anchor.append(heading);
           row.append(anchor);
           const raw = text ?? noteCache.get(linkedPath);
           const reference = incoming && raw && vaultBacklink(raw,
@@ -308,7 +326,7 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
           if (reference) {
             const snippet = document.createElement("small");
             snippet.textContent = reference.text;
-            row.append(snippet);
+            anchor.append(snippet);
           }
           items.append(row);
         }
@@ -318,6 +336,7 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
       if (next < neighbors.length) {
         const more = document.createElement("button");
         more.type = "button";
+        more.className = "botao sm-vault-links__more";
         const update = () => {
           more.textContent = t("vaultMoreNotes", neighbors.length - next);
           more.hidden = next === neighbors.length;
@@ -343,7 +362,7 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
       const text = source ? await readRemote(source, path, signal) : note.text;
       if (id !== navigationId || signal.aborted) return;
       const ok = await reader.show(text, {
-        path, hash, query, title: note.title, panel: connectionPanel(path, text, signal), prepare: (markdown) => prepare(path, markdown),
+        path, hash, query, title: note.title, panel: connectionPanel(path, text, signal), previewNote, prepare: (markdown) => prepare(path, markdown),
         url: source ? remoteNoteURL(source.catalog.root, path) : null,
         back: () => history.back(),
         open: openNote,
@@ -611,13 +630,6 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     }
   }
 
-  function setProjection(next) {
-    map?.setProjection(next);
-    projection = next;
-    projection2d.setAttribute("aria-pressed", String(next === "2d"));
-    projection3d.setAttribute("aria-pressed", String(next === "3d"));
-  }
-
   async function setView(next) {
     if (next === "map" && remote && !remote.graphReady) {
       const pending = remote.catalog.notes.filter((note) =>
@@ -633,7 +645,6 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     view = next;
     list.hidden = next !== "list";
     mapView.hidden = next !== "map";
-    projectionControls.hidden = next !== "map" || !map;
     byId("list-button").setAttribute("aria-pressed", String(next === "list"));
     byId("map-button").setAttribute("aria-pressed", String(next === "map"));
     try { localStorage.setItem(preference, next); } catch {}
@@ -661,8 +672,6 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
         notes: index.notes, outgoing: index.outgoing, incoming: index.incoming,
         onSelect: select, onOpen: openNote,
       });
-      setProjection(projection);
-      projectionControls.hidden = false;
       if (pendingNeighborhood) await showNeighborhood();
       else await applyFilter();
     } catch {
@@ -754,7 +763,6 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
     map?.destroy();
     map = null;
     mapLoading = null;
-    setProjection("2d");
     select(null);
     for (const url of objectURLs.values()) URL.revokeObjectURL(url);
     objectURLs.clear();
@@ -828,8 +836,6 @@ export function bindVault(reader, { remoteMode = false, remoteAddress = "", fold
   byId("remote-cancel-map").onclick = () => { cancelGraph(); byId("map-button").focus(); };
   byId("list-button").onclick = () => { cancelGraph(); void setView("list"); };
   byId("map-button").onclick = () => { void setView("map"); };
-  projection2d.onclick = () => setProjection("2d");
-  projection3d.onclick = () => setProjection("3d");
   byId("panel-close").onclick = () => map?.clearSelection();
   mapView.onkeydown = (event) => {
     if (event.key === "Escape" && !event.defaultPrevented && selected) {

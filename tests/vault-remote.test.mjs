@@ -18,7 +18,7 @@ test("opens a published index without downloading notes and reads only the reque
       version: 1, title: "Wiki pública",
       notes: [
         { path: "Guia de uso.md", title: "Guia", links: ["prefacio.md", { target: "Outra", wiki: true }] },
-        { path: "prefacio.md", links: [], metadata: { tags: ["#Introdução", "introdução", false], type: " guia ", status: 7 } },
+        { path: "prefacio.md", links: [], description: "Resumo do prefácio", metadata: { tags: ["#Introdução", "introdução", false], type: " guia ", status: 7 } },
         { path: "sub/Outra.md" },
       ],
     })],
@@ -43,7 +43,7 @@ test("opens a published index without downloading notes and reads only the reque
   assert.equal(vault.root, root);
   assert.deepEqual(vault.notes, [
     { path: "Guia de uso.md", title: "Guia", links: [{ target: "prefacio.md", wiki: false }, { target: "Outra", wiki: true }] },
-    { path: "prefacio.md", title: "prefacio", links: [], metadata: { tags: ["Introdução"], type: "guia", status: "" } },
+    { path: "prefacio.md", title: "prefacio", links: [], description: "Resumo do prefácio", metadata: { tags: ["Introdução"], type: "guia", status: "" } },
     { path: "sub/Outra.md", title: "Outra" },
   ]);
   assert.deepEqual(requests, [index]);

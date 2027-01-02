@@ -90,3 +90,13 @@ export function readVaultMetadata(yaml) {
     status: scalar(fields.get("status")?.[0] ?? ""),
   };
 }
+
+export function readVaultDescription(yaml) {
+  for (const name of ["description", "summary"]) {
+    const raw = yaml.split(/\r?\n/).map((line) => FIELD.exec(line))
+      .find((field) => field?.[1].toLowerCase() === name)?.[2];
+    const description = raw && scalar(raw);
+    if (description) return description;
+  }
+  return "";
+}

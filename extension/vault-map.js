@@ -218,14 +218,13 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
   const astra = criarRenderizadorAstra({ notes, positions, edges, incoming, outgoing });
   let width = 0, height = 0, zoom = 1;
   let center = DEFAULT_CENTER;
-  let projection = "2d", orbit = { ...DEFAULT_ORBIT };
-  const views = new Map();
+  let orbit = { ...DEFAULT_ORBIT };
   let visible = new Set(positions.keys());
   let selection = null, focusPath = null, clickAnchor, highlightedAt = 0;
   let hoveredPath = null, keyboardPath = null, highlightedPath = null, openedByClick = null;
   let highlightedNeighbors = new Set();
-  let highlightedProjection;
-  let fitPending = true, frame = 0, animation = 0, suppressClickUntil = 0, renderedProjection;
+  let linksNeedRefresh = true;
+  let fitPending = true, frame = 0, animation = 0, suppressClickUntil = 0;
   let lastX, lastY, lastZoom;
   let globeEnteredAt = null, orbitImpulse = null, orbitDriftAt = null;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -236,10 +235,6 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
   let dragging = false;
 
   if (!largeMap) for (const { path } of notes) markerFor(path);
-
-  function hasDenseMarkers() {
-    return largeMap || (denseOrbit && projection === "3d");
-  }
 
   function markerPath(target) {
     return buttonPaths.get(target?.closest?.(".vault-map__node"));
@@ -268,37 +263,13 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
     updateHighlights();
   }, { capture: true });
 
-  function describeProjection() {
-    container.dataset.projection = projection;
-    container.toggleAttribute("data-dense-orbit", hasDenseMarkers());
-    viewport.setAttribute("aria-label", t(projection === "3d" ? "vaultMap3dHelp" : "vaultMap2dHelp"));
-  }
-
-  function setProjection(mode) {
-    if (mode === projection || (mode !== "2d" && mode !== "3d")) return;
-    cancelAnimationFrame(animation);
-    stopOrbitDrift();
-    clickAnchor = null;
-    if (!fitPending) views.set(projection, { center, zoom, orbit });
-    const previousView = views.get(mode);
-    projection = mode;
-    for (const path of anchored) buttons.get(path).classList.remove("vault-map__node--anchored");
-    anchored.clear();
-    updateHighlights();
-    globeEnteredAt = mode === "3d" && canAnimate() ? performance.now() : null;
-    if (previousView) ({ center, zoom, orbit } = previousView);
-    else fit();
-    describeProjection();
-    drawSoon();
-  }
-
   function updateHighlights() {
     const next = [hoveredPath, keyboardPath, selection].find((path) => visible.has(path)) ?? null;
-    if (next !== highlightedPath || projection !== highlightedProjection) {
+    if (next !== highlightedPath || linksNeedRefresh) {
       buttons.get(highlightedPath)?.classList.remove("vault-map__node--highlighted");
       const neighbors = new Set();
       if (next !== null) {
-        const limit = hasDenseMarkers() ? DENSE_LABEL_LIMIT : Infinity;
+        const limit = denseOrbit ? DENSE_LABEL_LIMIT : Infinity;
         for (const links of [incoming.get(next), outgoing.get(next)]) {
           for (const path of links || []) {
             if (path !== next && visible.has(path)) neighbors.add(path);
@@ -316,7 +287,7 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
       buttons.get(next)?.classList.add("vault-map__node--highlighted");
       highlightedPath = next;
       highlightedNeighbors = neighbors;
-      highlightedProjection = projection;
+      linksNeedRefresh = false;
     }
     drawSoon();
   }
@@ -337,7 +308,7 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
       clickAnchor = {
         until: performance.now() + 480,
         ...coordinates(event), width, height, center,
-        scale: projection === "3d" ? astra.projetar(path)?.scale ?? zoom : zoom,
+        scale: astra.projetar(path)?.scale ?? zoom,
       };
     }
     select(path);
@@ -361,7 +332,7 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
       return;
     }
     if (dragging || trackpadGesture || performance.now() < suppressClickUntil) return;
-    if (hasDenseMarkers() && event.detail > 0) {
+    if (denseOrbit && event.detail > 0) {
       const { x, y } = coordinates(event);
       const path = astra.localizar(x, y, event.pointerType === "touch" ? 17 : 9);
       if (path !== null) {
@@ -388,7 +359,7 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
     if (!visible.has(hoveredPath)) hoveredPath = null;
     if (!visible.has(keyboardPath)) keyboardPath = null;
     if (!visible.has(focusPath)) setFocusPath(visible.values().next().value ?? null);
-    highlightedProjection = null;
+    linksNeedRefresh = true;
     updateHighlights();
   }
   function fit(animate = false) {
@@ -397,29 +368,10 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
       fitPending = true;
       return;
     }
-    if (projection === "3d") {
-      stopOrbitDrift();
-      orbit = { ...DEFAULT_ORBIT };
-      const availableRadius = Math.max(20, Math.min(width, height) * 0.39);
-      moveCamera(DEFAULT_CENTER, availableRadius / astra.raioGlobo, animate);
-      return;
-    }
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (const path of visible) {
-      const p = positions.get(path);
-      if (!p) continue;
-      left = Math.min(left, p.x);
-      top = Math.min(top, p.y);
-      right = Math.max(right, p.x);
-      bottom = Math.max(bottom, p.y);
-    }
-    if (left !== Infinity) {
-      const next = Math.max(0.01, Math.min(1.1,
-        (width - 80) / Math.max(96, right - left),
-        (height - 90) / Math.max(96, bottom - top)));
-      moveCamera({ x: (left + right) / 2, y: (top + bottom) / 2 }, next, animate);
-    }
-    drawSoon();
+    stopOrbitDrift();
+    orbit = { ...DEFAULT_ORBIT };
+    const availableRadius = Math.max(20, Math.min(width, height) * 0.39);
+    moveCamera(DEFAULT_CENTER, availableRadius / astra.raioGlobo, animate);
   }
   function canAnimate() {
     return !reducedMotion.matches && document.documentElement.dataset.movimento !== "reduzido" &&
@@ -463,7 +415,6 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
     moveCamera(panCamera(center, dx, dy), next, false);
   }
   function panCamera(origin, dx, dy) {
-    if (projection === "2d") return { x: origin.x + dx, y: origin.y + dy, z: 0 };
     const sinYaw = Math.sin(orbit.yaw), cosYaw = Math.cos(orbit.yaw);
     const depth = -dy * Math.sin(orbit.pitch);
     return {
@@ -504,7 +455,7 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
     let next, closest = Infinity;
     for (const other of visible) {
       const to = astra.projetar(other);
-      if (!to || (projection === "3d" && !to.visible)) continue;
+      if (!to?.visible) continue;
       const forward = direction * (horizontal ? to.sx - from.sx : to.sy - from.sy);
       if (forward <= 0) continue;
       const across = horizontal ? to.sy - from.sy : to.sx - from.sx;
@@ -514,7 +465,7 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
     if (next === undefined) return;
     const position = astra.projetar(next);
     if (position.sx < 36 || position.sx > width - 36 || position.sy < 36 || position.sy > height - 36) {
-      const world = projection === "3d" ? astra.posicaoNoGlobo(next) : positions.get(next);
+      const world = astra.posicaoNoGlobo(next);
       moveCamera(world, zoom, false);
       clickAnchor = null;
     }
@@ -590,9 +541,8 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
     }
     const selected = visible.has(selection) ? selection : null;
     const elapsed = now - highlightedAt;
-    const dense = hasDenseMarkers();
     const animated = selected !== null && selected === highlightedPath && elapsed < PULSE_DURATION &&
-      (!dense || (incoming.get(selected)?.size ?? 0) + (outgoing.get(selected)?.size ?? 0) <= 48) && canAnimate();
+      (!denseOrbit || (incoming.get(selected)?.size ?? 0) + (outgoing.get(selected)?.size ?? 0) <= 48) && canAnimate();
     const dark = document.documentElement.dataset.tema === "escuro" ||
       (document.documentElement.dataset.tema !== "claro" && scheme.matches);
     const progress = globeEnteredAt !== null && canAnimate() ?
@@ -602,31 +552,22 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
     astra.desenhar(context, {
       width, height, density, now, zoom, center, visible, dark, selection: selected,
       highlight: highlightedPath,
-      orbit: projection === "3d" ? { yaw: orbit.yaw - 0.48 * (1 - globeProgress), pitch: orbit.pitch } : null,
+      orbit: { yaw: orbit.yaw - 0.48 * (1 - globeProgress), pitch: orbit.pitch },
       globeProgress,
-      denseOrbit: dense,
+      denseOrbit,
       pulseProgress: animated ? Math.max(0, elapsed / PULSE_DURATION) : null,
     });
 
-    if (dense) drawDenseMarkers(x, y);
+    if (denseOrbit) drawDenseMarkers(x, y);
     else for (const [path, button] of buttons) {
-      if (projection === "2d" && renderedProjection !== projection) {
-        const position = positions.get(path);
-        button.style.left = `${position.x}px`;
-        button.style.top = `${position.y}px`;
-        button.style.zIndex = "";
-      }
       if (!visible.has(path)) continue;
       const projected = astra.projetar(path);
-      button.hidden = !projected || (projection === "3d" && !projected.visible);
+      button.hidden = !projected?.visible;
       if (button.hidden) continue;
-      if (projection === "3d") {
-        const priority = path === highlightedPath ? 60000 : highlightedNeighbors.has(path) ? 40000 : 20000;
-        placeMarker(button, projected, x, y, priority);
-      }
+      const priority = path === highlightedPath ? 60000 : highlightedNeighbors.has(path) ? 40000 : 20000;
+      placeMarker(button, projected, x, y, priority);
       labels.get(path).style.setProperty("--map-label-offset", `${projected.sr + 5}px`);
     }
-    renderedProjection = projection;
     if (animated || globeEnteredAt !== null) drawSoon();
   }
 
@@ -637,6 +578,7 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
     height = nextHeight;
     if (fitPending) {
       fitPending = false;
+      globeEnteredAt = canAnimate() ? performance.now() : null;
       fit();
     } else {
       if (clickAnchor && performance.now() < clickAnchor.until) {
@@ -676,7 +618,7 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
     viewport.classList.remove("vault-map__viewport--dragging");
   }
   function dragMap(from, to, pan = false) {
-    if (projection !== "3d" || pan) {
+    if (pan) {
       changeZoom(1, from, to);
       return;
     }
@@ -783,7 +725,7 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
   listen(viewport, "pointermove", (event) => {
     const previous = pointers.get(event.pointerId);
     if (!previous) {
-      if (hasDenseMarkers() && event.pointerType === "mouse" && !dragging) {
+      if (denseOrbit && event.pointerType === "mouse" && !dragging) {
         const { x, y } = coordinates(event);
         const path = astra.localizar(x, y, 9);
         if (hoveredPath !== path) previewWithPointer(path);
@@ -805,7 +747,7 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
     pointers.set(event.pointerId, { ...point, start: previous.start });
   });
   listen(viewport, "pointerleave", () => {
-    if (hasDenseMarkers()) {
+    if (denseOrbit) {
       previewWithPointer(null);
       viewport.classList.remove("vault-map__viewport--over-note");
     }
@@ -829,7 +771,7 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
     const arrow = ARROW_OFFSETS.get(event.key);
     if (arrow) {
       if (note !== undefined) focusNeighbor(note, event.key);
-      else if (projection === "3d" && !event.shiftKey) rotate(...arrow);
+      else if (!event.shiftKey) rotate(...arrow);
       else changeZoom(1, { x: arrow[0], y: arrow[1] }, { x: 0, y: 0 });
       event.preventDefault();
       return;
@@ -842,12 +784,14 @@ export function montarMapa(container, { notes, outgoing, incoming, onSelect, onO
     }
     event.preventDefault();
   });
-  describeProjection();
+  container.dataset.projection = "3d";
+  container.toggleAttribute("data-dense-orbit", denseOrbit);
+  viewport.setAttribute("aria-label", t("vaultMapHelp"));
   container.dataset.astra = "true";
   setVisible(null);
 
   return {
-    select, clearSelection, fit, setVisible, setProjection,
+    select, clearSelection, fit, setVisible,
     focus() { (buttons.get(focusPath) || viewport).focus({ preventScroll: true }); },
     destroy() {
       controller.abort();

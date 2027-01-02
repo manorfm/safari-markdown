@@ -1,4 +1,4 @@
-import { normalizeVaultMetadata, readVaultMetadata, vaultFacetKey } from "./vault-metadata.js";
+import { normalizeVaultMetadata, readVaultDescription, readVaultMetadata, vaultFacetKey } from "./vault-metadata.js";
 
 export { vaultFacetKey };
 
@@ -78,6 +78,40 @@ function proseOnly(text, start) {
     return line;
   });
   return blank(text.slice(0, start)) + lines.replace(/<!--[\s\S]*?(?:-->|$)/g, blank);
+}
+
+function briefDescription(text) {
+  const plain = text.replace(/\s+/g, " ").trim();
+  if (plain.length <= 180) return plain;
+  const boundary = plain.lastIndexOf(" ", 179);
+  return plain.slice(0, boundary > 130 ? boundary : 179) + "…";
+}
+
+export function vaultNoteDescription(text) {
+  const opening = text.slice(0, 16_384);
+  const header = frontMatter(opening);
+  const description = header.yaml && readVaultDescription(header.yaml);
+  if (description) return briefDescription(description);
+  const body = proseOnly(opening, header.end);
+  const lines = (body.includes("]:") ? referenceDefinitions(body) : body).split(/\r?\n/);
+  const paragraph = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    const skip = !line || /^(?:#{1,6}\s|(?:[-*_]\s*){3,}$|=+$|[|<]|!\[|\[![A-Z]+\])/.test(line) ||
+      /^ {0,3}(?:=+|-+)[ \t]*$/.test(lines[i + 1] || "");
+    if (skip) {
+      if (paragraph.length) break;
+      continue;
+    }
+    const prose = line.replace(/^(?:>\s*|[-+*]\s+|\d+[.)]\s+)+/, "")
+      .replace(/\[\[([^|\]#]+)(?:#[^|\]]*)?(?:\|([^\]]+))?\]\]/g, (_, target, label) => label || target)
+      .replace(/\[([^\]]+)\](?:\([^)]*\)|\[[^\]]*\])/g, "$1")
+      .replace(/([*_~`])\1*/g, "")
+      .trim();
+    if (prose) paragraph.push(prose);
+    if (paragraph.join(" ").length >= 180) break;
+  }
+  return briefDescription(paragraph.join(" "));
 }
 
 function readDestination(source, start) {
@@ -321,7 +355,7 @@ function* buildVaultIndex(input, { resolveTarget, deferLinks = false } = {}) {
   const folded = (value) => value.normalize("NFC").toLowerCase();
   const extless = (value) => value.replace(NOTE_EXTENSION, "");
   const facetsByKey = { tags: new Map(), type: new Map(), status: new Map() };
-  for (const { path, text, title, links, metadata: declared } of input) {
+  for (const { path, text, title, description, links, metadata: declared } of input) {
     const clean = normalizedPath(path);
     if (path !== clean || !isVaultNote(clean) || byPath.has(clean)) continue;
     const header = frontMatter(text ?? "");
@@ -336,7 +370,10 @@ function* buildVaultIndex(input, { resolveTarget, deferLinks = false } = {}) {
         else facetsByKey[field].set(key, { value, count: 1 });
       }
     }
-    byPath.set(clean, { path: clean, title: title || noteTitle(clean, text, header), text, metadata });
+    byPath.set(clean, {
+      path: clean, title: title || noteTitle(clean, text, header), text, metadata,
+      ...(typeof description === "string" && description && { description: briefDescription(description) }),
+    });
     if (links != null) linkHints.set(clean, links);
     const slash = clean.lastIndexOf("/");
     const stem = extless(clean);

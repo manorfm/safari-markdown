@@ -122,6 +122,7 @@ function remoteManifest(text) {
       return {
         location: item.path,
         title: titleText(item.title),
+        ...(typeof item.description === "string" && { description: item.description.slice(0, 600) }),
         ...(Object.hasOwn(item, "links") && { links: declaredLinks(item.links) }),
         ...(item.metadata && typeof item.metadata === "object" && !Array.isArray(item.metadata) &&
           { metadata: normalizeVaultMetadata(item.metadata) }),
@@ -231,6 +232,7 @@ export async function openRemoteVault(input, { signal, fetcher = globalThis.fetc
       path, title: row.title || fileTitle(path),
       ...(row.links !== undefined && { links: row.links }),
       ...(row.metadata && { metadata: row.metadata }),
+      ...(row.description && { description: row.description }),
     });
     byPath.set(path, url);
     if (notes.length > MAX_NOTES) throw new Error(t("vaultRemoteNoteLimit"));

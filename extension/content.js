@@ -11,7 +11,6 @@
       vaultViewLabel: "Vault view",
       vaultList: "List",
       vaultMap: "Map",
-      vaultProjectionLabel: "Map projection",
       vaultSearch: "Search notes",
       vaultBuildMap: "Build the map",
       vaultReadAndBuild: "Read notes and build map",
@@ -52,8 +51,7 @@
       vaultZoomIn: "Zoom in",
       vaultOneConnection: "1 connection",
       vaultManyConnections: "$1 connections",
-      vaultMap2dHelp: "2D note map. Use the arrow keys to pan, and plus or minus to zoom.",
-      vaultMap3dHelp: "3D note map. Use the arrow keys to orbit, and plus or minus to zoom.",
+      vaultMapHelp: "3D note map. Use the arrow keys to orbit, Shift and arrows to pan, or plus and minus to zoom.",
       vaultRemoteNoMarkdown: "The vault index must list Markdown notes.",
       vaultRemoteBadUrl: "Enter an HTTPS address for a vault or its index, without credentials, query parameters, or fragments.",
       vaultRemoteNoteUrl: "Enter the address of the vault containing this note or the address of an index.",
@@ -93,7 +91,6 @@
       vaultViewLabel: "Visualiza\xE7\xE3o do vault",
       vaultList: "Lista",
       vaultMap: "Mapa",
-      vaultProjectionLabel: "Proje\xE7\xE3o do mapa",
       vaultSearch: "Buscar notas",
       vaultBuildMap: "Montar o mapa",
       vaultReadAndBuild: "Ler notas e montar mapa",
@@ -134,8 +131,7 @@
       vaultZoomIn: "Aumentar zoom",
       vaultOneConnection: "1 conex\xE3o",
       vaultManyConnections: "$1 conex\xF5es",
-      vaultMap2dHelp: "Mapa de notas 2D. Use as setas para mover e mais ou menos para alterar o zoom.",
-      vaultMap3dHelp: "Mapa de notas 3D. Use as setas para orbitar e mais ou menos para alterar o zoom.",
+      vaultMapHelp: "Mapa de notas 3D. Use as setas para girar, Shift e setas para mover, ou mais e menos para alterar o zoom.",
       vaultRemoteNoMarkdown: "O \xEDndice do vault precisa listar notas Markdown.",
       vaultRemoteBadUrl: "Informe uma URL HTTPS de vault ou de \xEDndice, sem credenciais, par\xE2metros ou fragmentos.",
       vaultRemoteNoteUrl: "Informe o endere\xE7o do vault da nota ou do \xEDndice.",
@@ -317,6 +313,7 @@
       vaultSearchingContent: "Searching note content\u2026",
       vaultContentError: "Could not read note content.",
       vaultReadingConnections: "Note connections",
+      vaultConnectionsEmpty: "This note has no links to other notes.",
       vaultConnectionsBusy: "Finding connections\u2026",
       vaultConnectionsPartial: "Showing known references. The extension has not read all remote notes.",
       vaultConnectionsError: "Could not find connections.",
@@ -345,6 +342,7 @@
       vaultSearchingContent: "Buscando no conte\xFAdo das notas\u2026",
       vaultContentError: "N\xE3o foi poss\xEDvel ler o conte\xFAdo das notas.",
       vaultReadingConnections: "Conex\xF5es desta nota",
+      vaultConnectionsEmpty: "Esta nota n\xE3o tem conex\xF5es com outras notas.",
       vaultConnectionsBusy: "Buscando conex\xF5es\u2026",
       vaultConnectionsPartial: "Refer\xEAncias conhecidas at\xE9 agora. A extens\xE3o ainda n\xE3o leu todas as notas remotas.",
       vaultConnectionsError: "N\xE3o foi poss\xEDvel encontrar as conex\xF5es.",
@@ -1431,8 +1429,11 @@
     const doc = smEl("article", { class: "sm-doc" });
     const sumario = smEl("nav", { class: "sumario", "aria-label": uiText("Neste documento"), hidden: true });
     const main = smEl("main", { tabindex: "-1" }, doc);
-    if (painelVault) main.prepend(painelVault);
-    const pagina = smEl("div", { class: "pagina" }, sumario, main);
+    if (painelVault) {
+      main.classList.add("sm-vault-main");
+      main.append(smEl("aside", { class: "sm-vault-sidebar" }, painelVault));
+    }
+    const pagina = smEl("div", { class: painelVault ? "pagina pagina--vault" : "pagina" }, sumario, main);
     const bruto = smEl("pre", { class: "sm-fonte sm-fonte--doc", tabindex: "0", "aria-label": uiText("Markdown recebido"), hidden: !nativeControls });
     bruto.textContent = original;
     const fecharBotao = (texto, forte) => smEl("button", { type: "button", class: forte ? "botao botao--forte" : "botao", "data-fechar": true, text: texto });

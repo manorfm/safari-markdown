@@ -13,7 +13,7 @@ const dense = join(temporary, "Vault grande");
 const large = join(temporary, "Vault com milhares");
 const profile = join(temporary, "profile");
 const notes = {
-  "Central.md": "---\ntags: [projeto]\ntype: guia\nstatus: ativo\n---\n# Central\n\n[[Guia#Começo|Ler o guia]]\n",
+  "Central.md": "---\ndescription: Ponto de partida do projeto.\ntags: [projeto]\ntype: guia\nstatus: ativo\n---\n# Central\n\n[[Guia#Começo|Ler o guia]]\n",
   "Guia.md": "# Guia\n\n## Começo\n\nTermo exclusivo. [Central](Central.md)\n",
   "areas/Inventario.md": "# Inventário\n\n[Central](/Central.md)\n",
   "Solta.md": "# Solta\n\nCentral é citada aqui. [[Inexistente]]\n",
@@ -65,9 +65,6 @@ try {
   const progress = page.locator("#vault-loading-progress");
   const map = page.locator("#vault-graph");
   const viewport = map.locator(".vault-map__viewport");
-  const projection = page.getByRole("group", { name: "Projeção do mapa" });
-  const planar = projection.getByRole("button", { name: "2D", exact: true });
-  const spatial = projection.getByRole("button", { name: "3D", exact: true });
   const list = page.locator("#vault-list");
   const panel = page.locator("#vault-panel");
   const reader = page.locator("safari-markdown-reader");
@@ -149,13 +146,11 @@ try {
   await expect(list.getByRole("button")).toHaveCount(4);
   await expect(page.getByRole("button", { name: "Lista", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(camera).toHaveCount(0);
-  await expect(projection).toBeHidden();
 
   await page.getByRole("button", { name: "Mapa", exact: true }).click();
   await expect(map.locator(".vault-map__node")).toHaveCount(4);
-  await expect(map).toHaveAttribute("data-projection", "2d");
-  await expect(planar).toHaveAttribute("aria-pressed", "true");
-  await expect(spatial).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#vault-projection")).toHaveCount(0);
+  await expect(map).toHaveAttribute("data-projection", "3d");
   assert.ok((await radius("Central")) > (await radius("Solta")));
   const cluster = await node("Central").getAttribute("data-tone");
   assert.match(cluster, /^\d$/);
@@ -172,8 +167,12 @@ try {
     const y = Math.round((target.y + target.height / 2 - bounds.y) * canvas.height / bounds.height);
     return Array.from(canvas.getContext("2d").getImageData(x, y, 1, 1).data).slice(0, 3);
   }, name);
-  await expect.poll(() => pixelAtNode("Central")).toEqual([131, 31, 48]);
-  await expect.poll(() => pixelAtNode("Guia")).toEqual([44, 103, 151]);
+  await expect.poll(async () => {
+    // In the globe, the original colors are blended with depth fog.
+    const [hubRed, , hubBlue] = await pixelAtNode("Central");
+    const [guideRed, , guideBlue] = await pixelAtNode("Guia");
+    return hubRed > hubBlue && guideBlue > guideRed;
+  }).toBe(true);
   for (const name of ["Central", "Guia", "Inventário", "Solta"]) {
     await expect(label(name)).toHaveCSS("opacity", "0");
   }
@@ -245,16 +244,18 @@ try {
   await expect(panel.getByRole("heading", { name: "Para onde aponta (0)" })).toBeVisible();
   await expect(panel.getByRole("heading", { name: "Quem aponta para ela (0)" })).toBeVisible();
 
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await viewport.focus();
+  // Start from the fitted camera without the sidebar resize animation.
+  await page.keyboard.press("0");
+  await viewport.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const beforePan = await position("Central");
-  await page.keyboard.press("ArrowRight");
-  await expect.poll(async () => distance(await position("Central"), beforePan)).toBeGreaterThan(10);
-
-  await spatial.focus();
-  await page.keyboard.press("Enter");
-  await expect(map).toHaveAttribute("data-projection", "3d");
-  await expect(spatial).toHaveAttribute("aria-pressed", "true");
-  await expect(planar).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect.poll(async () => (await position("Central")).x).toBeLessThan(beforePan.x - 10);
+  const afterPan = await position("Central");
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect.poll(async () => (await position("Central")).x).toBeGreaterThan(afterPan.x + 10);
+  await page.keyboard.press("0");
   await expect(node("Solta")).toHaveAttribute("aria-pressed", "true");
   const centerDistance = async (name) => {
     const area = await viewport.boundingBox();
@@ -262,6 +263,7 @@ try {
   };
   await expect.poll(async () => (await centerDistance("Central")) / (await centerDistance("Solta"))).toBeLessThan(0.55);
   await expect.poll(() => centerDistance("Solta")).toBeGreaterThan(55);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await viewport.focus();
   const beforeOrbit = await position("Solta");
   await page.keyboard.press("ArrowRight");
@@ -289,7 +291,6 @@ try {
   await node("Guia").tap();
   await expect(reader.getByRole("heading", { name: "Guia", exact: true })).toBeVisible();
   await back();
-  await expect(spatial).toHaveAttribute("aria-pressed", "true");
   await expect(node("Guia")).toHaveAttribute("aria-pressed", "true");
   await expect(panel).toHaveCSS("transition-duration", "0s");
   const mapBox = await map.boundingBox();
@@ -348,18 +349,15 @@ try {
   await panel.getByRole("button", { name: "Abrir nota", exact: true }).tap();
   await expect(reader.getByRole("heading", { name: "Guia", exact: true })).toBeVisible();
   await back();
-  await expect(spatial).toHaveAttribute("aria-pressed", "true");
   await expect(node("Guia")).toHaveAttribute("aria-pressed", "true");
   await expect.poll(scale).toBeCloseTo(beforeReading.scale, 4);
   await expect.poll(async () => distance(await position("Guia"), beforeReading.position)).toBeLessThan(1);
 
-  await planar.tap();
-  await expect(map).toHaveAttribute("data-projection", "2d");
+  await expect(map).toHaveAttribute("data-projection", "3d");
   await expect(node("Guia")).toHaveAttribute("aria-pressed", "true");
   await page.reload();
   await picker.setInputFiles(folder);
   await expect(page.getByRole("button", { name: "Mapa", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(planar).toHaveAttribute("aria-pressed", "true");
   await expect(node("Solta")).toBeVisible();
 
   await pauseFileReads();
@@ -385,7 +383,6 @@ try {
   await expect(list.locator("strong")).toHaveText("Nota 196");
   await search.clear();
   await page.getByRole("button", { name: "Mapa", exact: true }).click();
-  await spatial.click();
   await expect(map).toHaveAttribute("data-dense-orbit", "");
   await expect(map.locator(".vault-map__node")).toHaveCount(satellites.length + 1);
   await viewport.focus();
@@ -399,15 +396,12 @@ try {
   assert.ok(await map.locator(".vault-map__node--anchored").count() <= 13);
   await viewport.click({ position: { x: 12, y: 12 } });
   await expect(node("Centro")).toHaveAttribute("aria-pressed", "false");
-  await planar.click();
-  await expect(map).not.toHaveAttribute("data-dense-orbit");
-  await expect(node("Centro")).toBeVisible();
 
   await picker.setInputFiles(large);
   await expect(page.getByRole("heading", { name: "Vault com milhares" })).toBeVisible();
   await expect(page.locator("#vault-count")).toHaveText("1800 notas");
   await page.getByRole("button", { name: "Mapa", exact: true }).click();
-  await expect(map).toHaveAttribute("data-projection", "2d");
+  await expect(map).toHaveAttribute("data-projection", "3d");
   await expect(map).toHaveAttribute("data-dense-orbit", "");
   await viewport.focus();
   await page.keyboard.press("Tab");
@@ -427,7 +421,6 @@ try {
   await expect(reader.getByRole("heading", { name: "Arquivo 1799", exact: true })).toBeVisible();
   await back();
   await expect(lastNote).toBeFocused();
-  await spatial.click();
   await expect(map).toHaveAttribute("data-projection", "3d");
   await expect(lastNote).toHaveAttribute("aria-pressed", "true");
   await expect.poll(markerTotal).toBeLessThan(16);
@@ -452,7 +445,7 @@ try {
   });
   const popup = await context.newPage();
   await popup.goto(new URL("popup.html#no-storage", url).href);
-  await expect(popup.locator("#version")).toHaveText("0.3.13");
+  await expect(popup.locator("#version")).toHaveText("0.3.14");
   const beforePicker = context.pages().length;
   const canceled = popup.waitForEvent("filechooser");
   await popup.getByLabel("Carregar vault", { exact: true }).click();
@@ -516,26 +509,47 @@ try {
   await expect(featureList.getByRole("button")).toHaveAttribute("data-hash", "#come%C3%A7o");
   await featureList.getByRole("button").click();
   await expect(featureReader.getByRole("heading", { name: "Começo" })).toBeVisible();
-  await featureReader.getByText("Conexões desta nota", { exact: true }).click();
-  await featureReader.getByRole("link", { name: "Central", exact: true }).last().click();
+  const card = featureReader.getByRole("tooltip");
+  const articleLink = featureReader.locator(".sm-doc").getByRole("link", { name: "Central", exact: true });
+  const connections = featureReader.locator(".sm-vault-links");
+  await expect(connections).toHaveAttribute("open", "");
+  const [textBounds, panelBounds] = await Promise.all([
+    featureReader.locator(".sm-doc").boundingBox(), connections.boundingBox(),
+  ]);
+  assert.ok(panelBounds.x >= textBounds.x + textBounds.width, "connections sit to the right of the article");
+  await articleLink.hover();
+  await expect(card).toContainText("Ponto de partida do projeto.");
+  await expect(card).toBeVisible();
+  await featurePage.keyboard.press("Escape");
+  await expect(card).toBeHidden();
+  await articleLink.click();
   await expect(featureReader.getByRole("heading", { name: "Central", exact: true })).toBeVisible();
-  await featureReader.getByText("Conexões desta nota", { exact: true }).click();
-  await expect(featureReader.locator(".sm-vault-links")).toContainText("Termo exclusivo");
+  await expect(connections).toContainText("Termo exclusivo");
   await featureReader.getByRole("button", { name: "Mapa ao redor desta nota" }).click();
   await expect(featureReader).toHaveCount(0);
   await expect(featureNode("Solta")).toBeHidden();
   await expect(featureNode("Central")).toHaveAttribute("aria-pressed", "true");
   await featurePage.getByRole("button", { name: "Mostrar o vault inteiro" }).click();
-  await expect(featureNode("Solta")).toBeVisible();
+  await expect(featurePage.locator('#vault-graph')).toHaveAttribute('data-projection', '3d');
+  await expect(featurePage.locator("#vault-clear-neighborhood")).toBeHidden();
   await featurePage.getByRole("button", { name: "Revisar links" }).click();
   await featurePage.getByText("Links quebrados (1)").click();
   await expect(featurePage.locator("#vault-review-results")).toContainText("Inexistente");
   await featurePage.getByText("Menções sem link (1)").click();
   await expect(featurePage.locator("#vault-review-results")).toContainText("Análise detalhada");
 
+  await featurePage.setViewportSize({ width: 390, height: 844 });
+  await featurePage.getByRole("button", { name: "Lista", exact: true }).click();
+  await featureList.locator("button[data-path='Guia.md']").click();
+  await expect(featureReader.getByRole("heading", { name: "Guia", exact: true })).toBeVisible();
+  await expect(connections).not.toHaveAttribute("open", "");
+  const [mobileText, mobilePanel] = await Promise.all([
+    featureReader.locator(".sm-doc").boundingBox(), connections.boundingBox(),
+  ]);
+  assert.ok(mobilePanel.y >= mobileText.y + mobileText.height, "mobile connections sit below the article");
   assert.deepEqual(errors, []);
   assert.deepEqual(requests, []);
-  console.log("PASS: progresso da pasta, substituição, Lista/Mapa, 2D/3D, nomes em foco, seleção por clique e toque, abertura ao repetir a seleção e no duplo clique, órbita, pinça, retorno com câmera e zoom, movimento reduzido e ausência de rede.");
+  console.log("PASS: progresso da pasta, substituição, Lista/Mapa 3D, nomes em foco, seleção por clique e toque, abertura ao repetir a seleção e no duplo clique, órbita, pinça, retorno com câmera e zoom, movimento reduzido e ausência de rede.");
 } finally {
   await context?.close();
   await rm(temporary, { recursive: true, force: true });

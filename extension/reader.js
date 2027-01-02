@@ -4,6 +4,8 @@ import { safeDocument } from "./dom.js";
 import { decodeBytes, repairText } from "./charset.js";
 import { smCriarSuporteLeitor, smMontarLeitor } from "./leitor.js";
 
+import { bindVaultLinkPreview } from "./vault-link-preview.js";
+
 localizeDocument();
 const api = globalThis.browser || globalThis.chrome;
 const source = document.getElementById("source");
@@ -51,14 +53,16 @@ async function show({ text, original = text, note = "", file, vaultNote, id = ++
 
   const { raiz, sombra } = smCriarSuporteLeitor();
   raiz.hidden = true;
-  const style = document.createElement("link");
-  style.rel = "stylesheet";
-  style.href = api.runtime.getURL("leitor-sombra.css");
-  const ready = new Promise((resolve, reject) => {
+  const styles = ["leitor-sombra.css"];
+  if (vaultNote) styles.push("vault-link-preview.css");
+  const ready = Promise.all(styles.map((name) => new Promise((resolve, reject) => {
+    const style = document.createElement("link");
+    style.rel = "stylesheet";
+    style.href = api.runtime.getURL(name);
     style.onload = resolve;
     style.onerror = () => reject(new Error(t("readerStyleFailed")));
-  });
-  sombra.append(style);
+    sombra.append(style);
+  })));
   document.body.append(raiz);
   try {
     await ready;
@@ -94,12 +98,16 @@ async function show({ text, original = text, note = "", file, vaultNote, id = ++
       if (link.dataset.notePath === vaultNote.path) reader.abrirTrecho(link.dataset.noteHash);
       else vaultNote.open(link.dataset.notePath, link.dataset.noteHash);
     }, true);
+    const stopPreview = vaultNote && bindVaultLinkPreview({
+      root: sombra, article: sombra.querySelector(".sm-doc"), getNote: vaultNote.previewNote,
+    });
     if (current) {
+      current.stopPreview?.();
       current.reader.destruir();
       current.raiz.remove();
       if (current.file && current.file !== file) URL.revokeObjectURL(current.file.url);
     }
-    current = { raiz, reader, file };
+    current = { raiz, reader, file, stopPreview };
     source.value = original;
     showReading();
     if (vaultNote) {
@@ -193,6 +201,7 @@ if (received) {
       if (!current) return;
       await animateReading(current.raiz, true);
       if (id !== operation) return;
+      current.stopPreview?.();
       current.reader.destruir();
       current.raiz.remove();
       current = null;

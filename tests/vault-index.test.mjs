@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createVaultIndex, createVaultIndexAsync, rewriteWikiLinks, vaultBacklink, vaultFacetKey } from "../extension/vault-index.js";
+import { createVaultIndex, createVaultIndexAsync, rewriteWikiLinks, vaultBacklink, vaultFacetKey, vaultNoteDescription } from "../extension/vault-index.js";
 
 const note = (path, text = "") => ({ path, text });
 
@@ -178,4 +178,12 @@ referência lunar sem caixa inicial. Manual Operacional duplicado.
   assert.equal(ref.offset, source.indexOf("[lista útil]"));
   assert.match(ref.text, /Lista de Recados está ligada/);
   assert.equal(vaultBacklink("```md\n[[falso]]\n```", () => true), null);
+});
+
+test("Resume a nota pelo YAML ou pelo primeiro parágrafo legível", () => {
+  assert.equal(vaultNoteDescription("---\ndescription: 'Resumo da nota' # comentário\n---\n# Título\nTexto"), "Resumo da nota");
+  assert.equal(vaultNoteDescription("Título\n======\n\n~~~js\nconsole.log('skip')\n~~~\n\nVeja **isto** e [[Projeto|o plano]].\nOutra linha.\n\nTerceiro."), "Veja isto e o plano. Outra linha.");
+  assert.equal(vaultNoteDescription("# Sem texto\n\n<!-- Comentário -->"), "");
+  const brief = vaultNoteDescription("# Longa\n\n" + "palavra ".repeat(50));
+  assert.ok(brief.endsWith("…") && brief.length <= 180);
 });
